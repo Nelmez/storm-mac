@@ -73,3 +73,40 @@ struct ProjectPicker: View {
         }
     }
 }
+
+/// Sidebar card that appears when a newer Storm is found, downloading, or ready.
+struct UpdateBanner: View {
+    @EnvironmentObject var updater: Updater
+
+    var body: some View {
+        switch updater.state {
+        case .available(let r):
+            card(icon: "arrow.down.circle", title: "Storm \(r.version) is available") {
+                Button("Download") { Task { await updater.download(r) } }
+            }
+        case .downloading(let r, let fraction):
+            card(icon: "arrow.down.circle", title: "Downloading Storm \(r.version)…") {
+                ProgressView(value: fraction).frame(maxWidth: .infinity)
+            }
+        case .ready(let r):
+            card(icon: "arrow.triangle.2.circlepath.circle.fill", title: "Storm \(r.version) is ready") {
+                Button("Restart to update") { Task { await updater.installAndRestart() } }
+                    .buttonStyle(.borderedProminent)
+            }
+        case .installing:
+            card(icon: "arrow.triangle.2.circlepath", title: "Installing…") { ProgressView().controlSize(.small) }
+        default:
+            EmptyView()
+        }
+    }
+
+    private func card<Content: View>(icon: String, title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(title, systemImage: icon).font(.caption.bold())
+            content().controlSize(.small)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+    }
+}

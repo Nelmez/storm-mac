@@ -8,5 +8,19 @@
 	<true/>
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
+	<!-- Auto-update: the fallback route puts the new app in Downloads. -->
+	<key>com.apple.security.files.downloads.read-write</key>
+	<true/>
+	<!-- Auto-update: lets Storm replace its own app bundle when it is installed in
+	     /Applications or ~/Applications. Storm is not an App Store app, so this
+	     exception is allowed. -->
+	<key>com.apple.security.temporary-exception.files.absolute-path.read-write</key>
+	<array>
+		<string>/Applications/</string>
+	</array>
+	<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
+	<array>
+		<string>/Applications/</string>
+	</array>
 </dict>
 </plist>

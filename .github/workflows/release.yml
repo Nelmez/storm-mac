@@ -1,0 +1,81 @@
+name: Release Mac app
+
+# Builds Storm.app and publishes it as a GitHub release, which the app's built-in
+# updater picks up. Two ways to start it:
+#   * push a tag like v0.2.1            (git tag v0.2.1 && git push origin v0.2.1)
+#   * Actions tab -> Release Mac app -> Run workflow, and type the version (0.2.1)
+#     (this creates the tag for you)
+# Private repositories get 2,000 free Actions minutes a month and macOS minutes count
+# 10x, so each release costs roughly 30-50 of your 200 macOS minutes.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, e.g. 0.2.1 (the tag v0.2.1 is created)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out the version
+        id: v
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [ -n "$INPUT_VERSION" ]; then
+            VERSION="$INPUT_VERSION"
+          else
+            VERSION="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${VERSION#v}"
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Version must look like 1.2.3, got: $VERSION"; exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Show toolchain
+        run: xcodebuild -version
+
+      - name: Build
+        run: |
+          xcodebuild -project Storm.xcodeproj -scheme Storm -configuration Release \
+            -derivedDataPath build \
+            MARKETING_VERSION="${{ steps.v.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGN_IDENTITY="-" \
+            build
+
+      - name: Package
+        run: |
+          APP="build/Build/Products/Release/Storm.app"
+          test -d "$APP"
+          codesign --verify --deep --strict "$APP"
+          ZIP="Storm-${{ steps.v.outputs.version }}.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+          shasum -a 256 "$ZIP" | awk '{print $1}' > "$ZIP.sha256"
+          ls -la "$ZIP" "$ZIP.sha256"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${{ steps.v.outputs.version }}"
+          TAG="v$VERSION"
+          ZIP="Storm-$VERSION.zip"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" "$ZIP.sha256" --clobber
+          else
+            gh release create "$TAG" "$ZIP" "$ZIP.sha256" \
+              --target "${{ github.sha }}" \
+              --title "Storm $VERSION" \
+              --generate-notes
+          fi

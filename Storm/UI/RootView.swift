@@ -7,6 +7,7 @@ enum SidebarItem: Hashable {
 
 struct RootView: View {
     @EnvironmentObject var store: AppStore
+    @EnvironmentObject var updater: Updater
     @State private var selection: SidebarItem? = .today
     @State private var editingProject: Project?
 
@@ -40,7 +41,12 @@ struct RootView: View {
                 }
                 .navigationSplitViewColumnWidth(min: 190, ideal: 220)
                 .safeAreaInset(edge: .bottom) {
-                    SyncStatusView().padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 8) {
+                        UpdateBanner()
+                        SyncStatusView()
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } detail: {
                 detail
@@ -53,6 +59,11 @@ struct RootView: View {
             }
             .sheet(item: $editingProject) { p in ProjectEditor(project: p) }
             .overlay(alignment: .bottom) { banner }
+            .alert("Updates", isPresented: Binding(get: { updater.notice != nil }, set: { if !$0 { updater.notice = nil } })) {
+                Button("OK") { updater.notice = nil }
+            } message: {
+                Text(updater.notice ?? "")
+            }
         }
     }
 

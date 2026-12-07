@@ -1,0 +1,441 @@
+import Foundation
+import AppKit
+import CryptoKit
+
+/// A GitHub release that is newer than the running app.
+struct ReleaseInfo: Equatable {
+    let version: String
+    let tag: String
+    let notes: String
+    let page: URL?
+    let assetID: Int
+    let assetName: String
+    let assetSize: Int64
+    let checksumAssetID: Int?
+}
+
+enum UpdateState: Equatable {
+    case idle
+    case checking
+    case upToDate
+    case available(ReleaseInfo)
+    case downloading(ReleaseInfo, Double)
+    case ready(ReleaseInfo)
+    case installing
+    case failed(String)
+}
+
+/// Checks the app's GitHub releases, downloads the newest build and swaps it in.
+///
+/// Flow (same contract the Android app follows, see docs/UPDATES.md):
+///   1. GET /repos/{repo}/releases/latest  (a fine-grained, read-only token is needed
+///      while the repository is private)
+///   2. the release has `Storm-<version>.zip` and `Storm-<version>.zip.sha256`
+///   3. download the zip through the asset API URL, check the SHA-256, unzip, check it
+///      is Storm and newer, keep it in a temp folder ("ready")
+///   4. "Restart to update": replace this app's bundle with the new one and relaunch
+@MainActor
+final class Updater: ObservableObject {
+    @Published private(set) var state: UpdateState = .idle
+    @Published private(set) var lastChecked: Date?
+    /// One-shot message for the UI (result of a manual check, install fallback hints).
+    @Published var notice: String?
+
+    @Published var repo: String {
+        didSet { UserDefaults.standard.set(repo, forKey: "updateRepo") }
+    }
+    @Published var autoCheck: Bool {
+        didSet {
+            UserDefaults.standard.set(autoCheck, forKey: "updateAutoCheck")
+            schedule()
+        }
+    }
+    @Published private(set) var hasToken: Bool = TokenStore.githubToken != nil
+
+    static let defaultRepo = "Nelmez/storm-mac"
+    static var currentVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    }
+    static var currentBuild: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+    }
+
+    private var staged: URL?
+    private var timer: Timer?
+    private var busy: Bool {
+        switch state {
+        case .checking, .downloading, .installing: return true
+        default: return false
+        }
+    }
+
+    init() {
+        repo = UserDefaults.standard.string(forKey: "updateRepo") ?? Updater.defaultRepo
+        autoCheck = UserDefaults.standard.object(forKey: "updateAutoCheck") as? Bool ?? true
+        Self.purgeTemp()
+    }
+
+    // MARK: Scheduling
+
+    /// Check shortly after launch, then every 6 hours while Storm is open.
+    func start() {
+        schedule()
+        guard autoCheck else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: 15 * 1_000_000_000)
+            await checkNow(userInitiated: false)
+        }
+    }
+
+    private func schedule() {
+        timer?.invalidate()
+        timer = nil
+        guard autoCheck else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.checkNow(userInitiated: false) }
+        }
+    }
+
+    func setGithubToken(_ value: String?) {
+        TokenStore.setGithubToken(value)
+        hasToken = TokenStore.githubToken != nil
+    }
+
+    // MARK: Check
+
+    func checkNow(userInitiated: Bool) async {
+        guard !busy else { return }
+        // A finished download is kept; a manual check just tells the user it is waiting.
+        if case .ready = state, !userInitiated { return }
+        let previous = state
+        state = .checking
+        defer { lastChecked = Date() }
+
+        guard Self.validRepo(repo) else {
+            fail("The update repository should look like owner/name.", loud: userInitiated, previous: previous)
+            return
+        }
+
+        do {
+            var req = apiRequest("repos/\(repo)/releases/latest")
+            req.httpMethod = "GET"
+            let (data, response) = try await URLSession.shared.data(for: req)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            switch status {
+            case 200: break
+            case 404:
+                fail(hasToken
+                     ? "No releases found in \(repo), or the GitHub token can't read it."
+                     : "Can't see releases in \(repo). If it's private, add a GitHub token in Settings → Updates.",
+                     loud: userInitiated, previous: previous)
+                return
+            case 401:
+                fail("GitHub rejected the token. It may have expired; make a new one in Settings → Updates.", loud: userInitiated, previous: previous)
+                return
+            case 403, 429:
+                fail("GitHub is limiting requests right now. Try again in a while.", loud: userInitiated, previous: previous)
+                return
+            default:
+                fail("GitHub answered \(status).", loud: userInitiated, previous: previous)
+                return
+            }
+
+            guard let release = Self.parse(data) else {
+                fail("The latest release has no Storm-<version>.zip file attached.", loud: userInitiated, previous: previous)
+                return
+            }
+
+            if Self.isNewer(release.version, than: Self.currentVersion) {
+                if let staged, FileManager.default.fileExists(atPath: staged.path), case .ready(let r) = previous, r == release {
+                    state = previous
+                    return
+                }
+                state = .available(release)
+                if autoCheck || userInitiated { await download(release) }
+            } else {
+                state = .upToDate
+                if userInitiated { notice = "Storm \(Self.currentVersion) is the latest version." }
+            }
+        } catch {
+            fail("Couldn't reach GitHub (\(error.localizedDescription)).", loud: userInitiated, previous: previous)
+        }
+    }
+
+    private func fail(_ message: String, loud: Bool, previous: UpdateState) {
+        if loud {
+            state = .failed(message)
+            notice = message
+        } else if case .ready = previous {
+            // Background checks stay quiet: the Mac is often offline. Keep a finished download.
+            state = previous
+        } else {
+            state = .idle
+        }
+    }
+
+    // MARK: Download
+
+    func download(_ release: ReleaseInfo) async {
+        guard !busy || state == .available(release) else { return }
+        state = .downloading(release, 0)
+        do {
+            var expectedHash: String?
+            if let sumID = release.checksumAssetID {
+                let sumFile = try await fetchAsset(sumID) { _ in }
+                defer { try? FileManager.default.removeItem(at: sumFile) }
+                let text = (try? String(contentsOf: sumFile, encoding: .utf8)) ?? ""
+                if let first = text.split(whereSeparator: { $0.isWhitespace }).first, first.count == 64 {
+                    expectedHash = first.lowercased()
+                }
+            }
+
+            let zip = try await fetchAsset(release.assetID) { [weak self] fraction in
+                Task { @MainActor in
+                    guard let self, case .downloading(let r, _) = self.state, r == release else { return }
+                    self.state = .downloading(r, fraction)
+                }
+            }
+            defer { try? FileManager.default.removeItem(at: zip) }
+
+            if let expectedHash {
+                let actual = try await Task.detached { try Self.sha256(of: zip) }.value
+                guard actual == expectedHash else {
+                    throw UpdateError("The download is damaged (checksum doesn't match). Try again later.")
+                }
+            }
+
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("storm-update-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let unzip = try await run("/usr/bin/ditto", ["-x", "-k", zip.path, folder.path])
+            guard unzip == 0 else { throw UpdateError("Couldn't unpack the update.") }
+
+            let app = folder.appendingPathComponent("Storm.app")
+            guard let bundle = Bundle(url: app),
+                  bundle.bundleIdentifier == Bundle.main.bundleIdentifier,
+                  let newVersion = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                  Self.isNewer(newVersion, than: Self.currentVersion) else {
+                throw UpdateError("The download isn't a newer version of Storm.")
+            }
+            // Best effort: a broken signature would stop the new app from opening.
+            if let status = try? await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path]), status != 0 {
+                throw UpdateError("The downloaded app's signature is invalid.")
+            }
+
+            if let old = staged { try? FileManager.default.removeItem(at: old.deletingLastPathComponent()) }
+            staged = app
+            state = .ready(release)
+        } catch {
+            let message = (error as? UpdateError)?.message ?? "Download failed (\(error.localizedDescription))."
+            state = .failed(message)
+        }
+    }
+
+    private func fetchAsset(_ id: Int, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        let req = apiRequest("repos/\(repo)/releases/assets/\(id)", accept: "application/octet-stream")
+        return try await AssetDownloader(progress: progress).download(req)
+    }
+
+    // MARK: Install
+
+    /// Swaps the new app in for the running one and relaunches.
+    func installAndRestart() async {
+        guard case .ready(let release) = state, let staged else { return }
+        state = .installing
+        let target = Bundle.main.bundleURL
+        let fm = FileManager.default
+
+        if fm.isWritableFile(atPath: target.deletingLastPathComponent().path) {
+            do {
+                _ = try fm.replaceItemAt(target, withItemAt: staged, backupItemName: nil, options: [])
+                relaunch(target)
+                return
+            } catch {
+                // Falls through to the manual route (for example macOS asked about
+                // "App Management" and the answer was No).
+            }
+        }
+
+        // Manual route: put the new app in Downloads and show it.
+        do {
+            let downloads = fm.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+            let dest = downloads.appendingPathComponent("Storm \(release.version).app")
+            try? fm.removeItem(at: dest)
+            try fm.copyItem(at: staged, to: dest)
+            NSWorkspace.shared.activateFileViewerSelecting([dest])
+            notice = "Storm couldn't replace itself in \(target.deletingLastPathComponent().path). The new version is in your Downloads folder: quit Storm, drag it over the old one, and open it."
+            state = .ready(release)
+        } catch {
+            state = .failed("Couldn't install the update (\(error.localizedDescription)).")
+        }
+    }
+
+    private func relaunch(_ url: URL) {
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: url, configuration: config) { [weak self] _, error in
+            DispatchQueue.main.async {
+                if let error {
+                    self?.state = .failed("The update is installed but Storm couldn't reopen: \(error.localizedDescription). Open it from Applications.")
+                } else {
+                    NSApp.terminate(nil)
+                }
+            }
+        }
+    }
+
+    // MARK: Helpers
+
+    private func apiRequest(_ path: String, accept: String = "application/vnd.github+json") -> URLRequest {
+        // `defaults write app.storm.mac updateAPIBase http://127.0.0.1:8099` points the
+        // updater at a local test server instead of GitHub.
+        let base = UserDefaults.standard.string(forKey: "updateAPIBase") ?? "https://api.github.com"
+        var req = URLRequest(url: URL(string: base + "/" + path)!)
+        req.setValue(accept, forHTTPHeaderField: "Accept")
+        req.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        req.setValue("Storm-Updater", forHTTPHeaderField: "User-Agent")
+        if let token = TokenStore.githubToken { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        req.timeoutInterval = 30
+        return req
+    }
+
+    private func run(_ path: String, _ args: [String]) async throws -> Int32 {
+        try await withCheckedThrowingContinuation { cont in
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: path)
+            p.arguments = args
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            p.terminationHandler = { cont.resume(returning: $0.terminationStatus) }
+            do { try p.run() } catch { cont.resume(throwing: error) }
+        }
+    }
+
+    nonisolated static func sha256(of url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while let chunk = try handle.read(upToCount: 4 * 1024 * 1024), !chunk.isEmpty {
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func validRepo(_ s: String) -> Bool {
+        s.range(of: #"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"#, options: .regularExpression) != nil
+    }
+
+    /// "v0.2.10" is newer than "0.2.9"; missing parts count as 0.
+    static func isNewer(_ a: String, than b: String) -> Bool {
+        func parts(_ s: String) -> [Int] {
+            s.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+                .split(separator: ".")
+                .map { Int($0.prefix { $0.isNumber }) ?? 0 }
+        }
+        let x = parts(a), y = parts(b)
+        for i in 0..<max(x.count, y.count) {
+            let l = i < x.count ? x[i] : 0, r = i < y.count ? y[i] : 0
+            if l != r { return l > r }
+        }
+        return false
+    }
+
+    static func parse(_ data: Data) -> ReleaseInfo? {
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let tag = json["tag_name"] as? String,
+              let assets = json["assets"] as? [[String: Any]] else { return nil }
+        let version = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+        guard let zip = assets.first(where: {
+            let name = ($0["name"] as? String ?? "").lowercased()
+            return name.hasSuffix(".zip") && name.contains("storm")
+        }), let id = zip["id"] as? Int, let name = zip["name"] as? String else { return nil }
+        let sum = assets.first { ($0["name"] as? String) == name + ".sha256" }
+        return ReleaseInfo(version: version, tag: tag,
+                           notes: (json["body"] as? String) ?? "",
+                           page: (json["html_url"] as? String).flatMap(URL.init(string:)),
+                           assetID: id, assetName: name,
+                           assetSize: (zip["size"] as? NSNumber)?.int64Value ?? 0,
+                           checksumAssetID: sum?["id"] as? Int)
+    }
+
+    private static func purgeTemp() {
+        let fm = FileManager.default
+        let items = (try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
+        for item in items where item.lastPathComponent.hasPrefix("storm-update-") {
+            try? fm.removeItem(at: item)
+        }
+    }
+}
+
+struct UpdateError: Error {
+    let message: String
+    init(_ message: String) { self.message = message }
+}
+
+/// Downloads one GitHub release asset. The request carries the GitHub token, but
+/// GitHub answers with a redirect to a signed storage URL, and sending the token
+/// there makes the storage host refuse the request, so it is stripped on redirects
+/// to another host.
+final class AssetDownloader: NSObject, URLSessionDownloadDelegate {
+    private let progress: @Sendable (Double) -> Void
+    private var continuation: CheckedContinuation<URL, Error>?
+    private var session: URLSession?
+    private var movedTo: URL?
+    private var statusError: String?
+
+    init(progress: @escaping @Sendable (Double) -> Void) {
+        self.progress = progress
+    }
+
+    func download(_ request: URLRequest) async throws -> URL {
+        try await withCheckedThrowingContinuation { cont in
+            continuation = cont
+            let s = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+            session = s
+            s.downloadTask(with: request).resume()
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        if totalBytesExpectedToWrite > 0 {
+            progress(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite))
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            statusError = status == 404 ? "GitHub couldn't find the file (is the token allowed to read this repository?)." : "GitHub answered \(status) for the download."
+            return
+        }
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("storm-update-\(UUID().uuidString).download")
+        do {
+            try FileManager.default.moveItem(at: location, to: dest)
+            movedTo = dest
+        } catch {
+            statusError = "Couldn't save the download: \(error.localizedDescription)"
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        session.finishTasksAndInvalidate()
+        let cont = continuation
+        continuation = nil
+        if let error {
+            cont?.resume(throwing: error)
+        } else if let movedTo {
+            cont?.resume(returning: movedTo)
+        } else {
+            cont?.resume(throwing: UpdateError(statusError ?? "The download failed."))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        var next = request
+        if request.url?.host != task.originalRequest?.url?.host {
+            next.setValue(nil, forHTTPHeaderField: "Authorization")
+        }
+        completionHandler(next)
+    }
+}

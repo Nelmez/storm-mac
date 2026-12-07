@@ -3,6 +3,8 @@ import AppKit
 
 struct SettingsView: View {
     @EnvironmentObject var store: AppStore
+    @EnvironmentObject var updater: Updater
+    @State private var githubToken = ""
     @State private var password = ""
     @State private var email = ""
     @State private var testResult: String?
@@ -56,10 +58,52 @@ struct SettingsView: View {
                         .help("Keeps your unsent changes")
                 }
             }
+
+            Section("Updates") {
+                LabeledContent("Version", value: "\(Updater.currentVersion) (\(Updater.currentBuild))")
+                Toggle("Check for updates automatically", isOn: $updater.autoCheck)
+                TextField("Releases from", text: $updater.repo, prompt: Text("owner/name"))
+                if updater.hasToken {
+                    LabeledContent("GitHub token", value: "Saved")
+                    Button("Remove token") { updater.setGithubToken(nil) }
+                } else {
+                    SecureField("GitHub token (read-only)", text: $githubToken, prompt: Text("github_pat_…"))
+                    HStack {
+                        Button("Save token") { updater.setGithubToken(githubToken); githubToken = "" }
+                            .disabled(githubToken.trimmingCharacters(in: .whitespaces).isEmpty)
+                        Link("Create one", destination: URL(string: "https://github.com/settings/personal-access-tokens/new")!)
+                    }
+                    Text("The repository is private, so Storm needs a fine-grained token with only “Contents: Read-only” on it. It is stored on this Mac in Storm's own folder.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                LabeledContent("Status", value: statusText)
+                HStack {
+                    Button("Check now") { Task { await updater.checkNow(userInitiated: true) } }
+                    if case .available(let r) = updater.state {
+                        Button("Download \(r.version)") { Task { await updater.download(r) } }
+                    }
+                    if case .ready = updater.state {
+                        Button("Restart to update") { Task { await updater.installAndRestart() } }
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
         .frame(width: 460)
         .onAppear { email = store.accountEmail }
+    }
+
+    private var statusText: String {
+        switch updater.state {
+        case .idle: return updater.lastChecked.map { "Last checked \($0.formatted(date: .omitted, time: .shortened))" } ?? "Not checked yet"
+        case .checking: return "Checking…"
+        case .upToDate: return "Up to date"
+        case .available(let r): return "\(r.version) available"
+        case .downloading(let r, let f): return "Downloading \(r.version) (\(Int(f * 100))%)"
+        case .ready(let r): return "\(r.version) ready to install"
+        case .installing: return "Installing…"
+        case .failed(let m): return m
+        }
     }
 }
 
