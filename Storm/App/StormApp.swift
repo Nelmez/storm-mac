@@ -15,7 +15,7 @@ struct StormApp: App {
                     if store.isSignedIn { store.sync.start() }
                 }
         }
-        .onChange(of: scenePhase) { phase in
+        .onChange(of: scenePhase) { _, phase in
             if phase == .active, store.isSignedIn { Task { await store.sync.syncNow() } }
         }
         .commands {
