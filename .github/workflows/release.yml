@@ -11,8 +11,6 @@ name: Release Mac app
 on:
   push:
     tags: ['v*']
-    # Temporary: a pushed auto-update branch is only built (dry run), never published.
-    branches: ['auto-update']
   workflow_dispatch:
     inputs:
       version:
@@ -35,10 +33,8 @@ jobs:
         run: |
           if [ -n "$INPUT_VERSION" ]; then
             VERSION="$INPUT_VERSION"
-          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            VERSION="${GITHUB_REF_NAME}"
           else
-            VERSION="0.0.0"   # branch build: dry run
+            VERSION="${GITHUB_REF_NAME}"
           fi
           VERSION="${VERSION#v}"
           if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
@@ -68,16 +64,7 @@ jobs:
           shasum -a 256 "$ZIP" | awk '{print $1}' > "$ZIP.sha256"
           ls -la "$ZIP" "$ZIP.sha256"
 
-      - name: Keep the build (dry runs only)
-        if: github.ref_type != 'tag' && github.event_name != 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Storm-dry-run
-          path: Storm-*.zip*
-          retention-days: 1
-
       - name: Publish release
-        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
