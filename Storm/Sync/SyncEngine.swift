@@ -51,7 +51,7 @@ final class SyncEngine {
 
     var client: PocketBaseClient {
         let c = PocketBaseClient(baseURL: store.serverURLValue)
-        c.token = Keychain.get("token")
+        c.token = TokenStore.token
         return c
     }
 
@@ -86,7 +86,7 @@ final class SyncEngine {
         realtimeTask = Task { [weak self] in
             var delay: UInt64 = 2
             while !Task.isCancelled {
-                guard let self, Keychain.get("token") != nil else { return }
+                guard let self, TokenStore.token != nil else { return }
                 do {
                     try await self.client.listenForChanges(collections: Self.collections) { [weak self] in
                         Task { @MainActor in self?.syncSoon() }
@@ -103,7 +103,7 @@ final class SyncEngine {
     // MARK: Sync
 
     func syncNow() async {
-        guard Keychain.get("token") != nil else {
+        guard TokenStore.token != nil else {
             store.syncState = .needsSignIn("Sign in to sync. Your changes are kept on this Mac.")
             return
         }
@@ -132,7 +132,7 @@ final class SyncEngine {
                     store.syncState = .error("The server is missing Storm's schema for: \(missing.joined(separator: ", ")). Copy server/pb_migrations into PocketBase and restart it.")
                 }
             } catch let e as PBError where e.isAuth {
-                Keychain.set(nil, for: "token")
+                TokenStore.set(nil)
                 store.reload()
                 store.syncState = .needsSignIn("Your session expired. Sign in again; nothing on this Mac was lost.")
                 return
@@ -152,7 +152,7 @@ final class SyncEngine {
         let last = store.db.meta("auth.refreshedAt").flatMap(Double.init) ?? 0
         guard Date().timeIntervalSince1970 - last > 24 * 3600 else { return }
         let token = try await client.authRefresh()
-        Keychain.set(token, for: "token")
+        TokenStore.set(token)
         client.token = token
         store.db.setMeta("auth.refreshedAt", String(Date().timeIntervalSince1970))
     }

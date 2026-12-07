@@ -57,7 +57,7 @@ Team: None, Signing Certificate: Sign to Run Locally.
 Storm/App        App entry, windows, menu bar extra
 Storm/Model      Records (Project, Folder, TaskItem, CalendarEvent, FileItem)
 Storm/Store      SQLite wrapper, local database + outbox, AppStore (UI state)
-Storm/Sync       PocketBase REST client, sync engine, Keychain
+Storm/Sync       PocketBase REST client, sync engine, login token store
 Storm/Calendar   Recurrence expansion (port of Hub's recurrence.ts), reminders
 Storm/UI         SwiftUI views
 Config           Info.plist (allows http to your server), entitlements (sandbox)

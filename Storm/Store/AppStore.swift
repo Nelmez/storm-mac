@@ -30,7 +30,7 @@ final class AppStore: ObservableObject {
     private(set) lazy var sync = SyncEngine(store: self)
     let reminders = ReminderScheduler()
 
-    var isSignedIn: Bool { Keychain.get("token") != nil }
+    var isSignedIn: Bool { TokenStore.token != nil }
     var hasAccount: Bool { !accountEmail.isEmpty }
 
     var serverURLValue: URL {
@@ -72,7 +72,7 @@ final class AppStore: ObservableObject {
             // Different person on this Mac: start from a clean slate for cursors.
             db.resetCursors()
         }
-        Keychain.set(result.token, for: "token")
+        TokenStore.set(result.token)
         db.setMeta("auth.refreshedAt", String(Date().timeIntervalSince1970))
         accountEmail = email
         objectWillChange.send()
@@ -80,7 +80,7 @@ final class AppStore: ObservableObject {
     }
 
     func signOut() {
-        Keychain.set(nil, for: "token")
+        TokenStore.set(nil)
         sync.stop()
         syncState = .needsSignIn("Signed out. Your data stays on this Mac.")
         objectWillChange.send()
