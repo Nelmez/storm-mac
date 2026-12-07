@@ -51,6 +51,22 @@ your phone in later over Tailscale, run `tailscale serve --bg 8090`; that gives 
 If Xcode complains about signing: target **Storm** → Signing & Capabilities →
 Team: None, Signing Certificate: Sign to Run Locally.
 
+## Updates
+
+Storm checks its GitHub releases a few seconds after launch and every 6 hours, downloads
+a newer version in the background and shows "Restart to update" in the sidebar
+(also in Settings → Updates and Storm → Check for Updates…).
+
+* Needs a **read-only GitHub token** while the repo is private: create a fine-grained token
+  at <https://github.com/settings/personal-access-tokens/new> (only this repo, Contents:
+  Read-only) and paste it in Settings → Updates.
+* Install Storm in `~/Applications` or `/Applications` so it can replace itself. Otherwise
+  the new app is put in Downloads for you to drag over the old one.
+* To publish a release: Actions tab → **Release Mac app** → Run workflow → version `0.2.1`.
+  It builds on a macOS runner and attaches `Storm-0.2.1.zip` and its `.sha256`.
+  (`git tag v0.2.1 && git push origin v0.2.1` does the same where tag pushes work.)
+* Details and the Android twin: `docs/UPDATES.md`.
+
 ## Layout
 
 ```
@@ -58,6 +74,7 @@ Storm/App        App entry, windows, menu bar extra
 Storm/Model      Records (Project, Folder, TaskItem, CalendarEvent, FileItem)
 Storm/Store      SQLite wrapper, local database + outbox, AppStore (UI state)
 Storm/Sync       PocketBase REST client, sync engine, login token store
+Storm/Update     GitHub-release updater
 Storm/Calendar   Recurrence expansion (port of Hub's recurrence.ts), reminders
 Storm/UI         SwiftUI views
 Config           Info.plist (allows http to your server), entitlements (sandbox)
