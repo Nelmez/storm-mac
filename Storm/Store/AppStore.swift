@@ -1,0 +1,243 @@
+import Foundation
+import SwiftUI
+import AppKit
+
+/// Single source of truth for the UI. Reads come from the local database only, so
+/// the app works the same with or without a connection.
+@MainActor
+final class AppStore: ObservableObject {
+    @Published private(set) var projects: [Project] = []
+    @Published private(set) var folders: [Folder] = []
+    @Published private(set) var tasks: [TaskItem] = []
+    @Published private(set) var events: [CalendarEvent] = []
+    @Published private(set) var files: [FileItem] = []
+    @Published private(set) var pendingUploadIDs: Set<String> = []
+    @Published private(set) var pendingChanges = 0
+
+    @Published var syncState: SyncState = .idle
+    @Published var lastSync: Date?
+    @Published var lastError: String?
+    @Published var downloading: Set<String> = []
+
+    @Published var serverURL: String = UserDefaults.standard.string(forKey: "serverURL") ?? "http://127.0.0.1:8090" {
+        didSet { UserDefaults.standard.set(serverURL, forKey: "serverURL") }
+    }
+    @Published var accountEmail: String = UserDefaults.standard.string(forKey: "accountEmail") ?? "" {
+        didSet { UserDefaults.standard.set(accountEmail, forKey: "accountEmail") }
+    }
+
+    let db: LocalDatabase
+    private(set) lazy var sync = SyncEngine(store: self)
+    let reminders = ReminderScheduler()
+
+    var isSignedIn: Bool { Keychain.get("token") != nil }
+    var hasAccount: Bool { !accountEmail.isEmpty }
+
+    var serverURLValue: URL {
+        var s = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !s.lowercased().hasPrefix("http") { s = "http://" + s }
+        while s.hasSuffix("/") { s.removeLast() }
+        return URL(string: s) ?? URL(string: "http://127.0.0.1:8090")!
+    }
+
+    init() {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Storm", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        do {
+            db = try LocalDatabase(url: dir.appendingPathComponent("storm.sqlite"))
+        } catch {
+            fatalError("Storm could not open its local database: \(error)")
+        }
+        reload()
+    }
+
+    func reload() {
+        projects = db.load(Project.self).filter { $0.deleted == nil }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        folders = db.load(Folder.self).filter { $0.deleted == nil }
+        tasks = db.load(TaskItem.self).filter { $0.deleted == nil }
+        events = db.load(CalendarEvent.self).filter { $0.deleted == nil }
+        files = db.load(FileItem.self).filter { $0.deleted == nil }
+        pendingUploadIDs = db.pendingFileIDs()
+        pendingChanges = db.pendingCount
+        reminders.reschedule(events: events)
+    }
+
+    // MARK: Account
+
+    func signIn(email: String, password: String) async throws {
+        let client = PocketBaseClient(baseURL: serverURLValue)
+        let result = try await client.authWithPassword(email: email, password: password)
+        if hasAccount && accountEmail.lowercased() != email.lowercased() {
+            // Different person on this Mac: start from a clean slate for cursors.
+            db.resetCursors()
+        }
+        Keychain.set(result.token, for: "token")
+        db.setMeta("auth.refreshedAt", String(Date().timeIntervalSince1970))
+        accountEmail = email
+        objectWillChange.send()
+        sync.start()
+    }
+
+    func signOut() {
+        Keychain.set(nil, for: "token")
+        sync.stop()
+        syncState = .needsSignIn("Signed out. Your data stays on this Mac.")
+        objectWillChange.send()
+    }
+
+    /// Re-download everything from the server on the next sync (local edits are kept).
+    func resyncEverything() {
+        db.resetCursors()
+        Task { await sync.syncNow() }
+    }
+
+    // MARK: Generic save/delete
+
+    func save<T: SyncModel>(_ item: T) {
+        do {
+            try db.saveLocal(T.collection, id: item.id, fields: item.fields)
+        } catch {
+            lastError = error.localizedDescription
+        }
+        reload()
+        sync.syncSoon()
+    }
+
+    func delete<T: SyncModel>(_ item: T) {
+        if !db.isServerKnown(T.collection, item.id) {
+            // Never reached the server: just forget it.
+            let staged = (try? db.purgeUnsent(T.collection, item.id)) ?? []
+            for path in staged { try? FileManager.default.removeItem(atPath: path) }
+            reload()
+            return
+        }
+        var copy = item
+        copy.deleted = Date()
+        do {
+            try db.saveLocal(T.collection, id: item.id, fields: ["deleted": PBDate.format(copy.deleted)])
+        } catch {
+            lastError = error.localizedDescription
+        }
+        reload()
+        sync.syncSoon()
+    }
+
+    // MARK: Tasks
+
+    func addTask(title: String, due: Date? = nil, project: String? = nil) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        save(TaskItem(title: trimmed, due: due, project: project))
+    }
+
+    func toggle(_ task: TaskItem) {
+        var t = task
+        t.completed.toggle()
+        save(t)
+    }
+
+    func project(_ id: String?) -> Project? {
+        guard let id else { return nil }
+        return projects.first { $0.id == id }
+    }
+
+    // MARK: Drive
+
+    /// All folder paths: real folder records plus any path a file sits in.
+    var allFolderPaths: Set<String> {
+        var set: Set<String> = ["/"]
+        for f in folders { set.formUnion(Self.ancestors(of: f.path)) }
+        for f in files { set.formUnion(Self.ancestors(of: f.folderPath)) }
+        return set
+    }
+
+    static func ancestors(of path: String) -> [String] {
+        let parts = path.split(separator: "/").map(String.init)
+        var out = ["/"]
+        var current = ""
+        for p in parts { current += "/" + p; out.append(current) }
+        return out
+    }
+
+    func subfolders(of path: String) -> [String] {
+        let prefix = path == "/" ? "/" : path + "/"
+        return allFolderPaths
+            .filter { $0 != path && $0.hasPrefix(prefix) && !$0.dropFirst(prefix.count).contains("/") }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    func files(in path: String) -> [FileItem] {
+        files.filter { $0.folderPath == path }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func createFolder(named name: String, in parent: String) {
+        let clean = name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespaces)
+        guard !clean.isEmpty else { return }
+        let path = parent == "/" ? "/" + clean : parent + "/" + clean
+        guard !allFolderPaths.contains(path) else { return }
+        save(Folder(path: path))
+    }
+
+    /// Copies the file into Storm's own storage, then queues the upload.
+    func importFile(from source: URL, into folderPath: String) {
+        let item = FileItem(name: source.lastPathComponent, folderPath: folderPath)
+        let staging = FileCache.pendingUploads.appendingPathComponent(item.id, isDirectory: true)
+        let dest = staging.appendingPathComponent(source.lastPathComponent)
+        do {
+            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+            let scoped = source.startAccessingSecurityScopedResource()
+            defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+            try FileManager.default.copyItem(at: source, to: dest)
+            try db.saveLocal(FileItem.collection, id: item.id, fields: item.fields, filePath: dest.path)
+        } catch {
+            lastError = "Couldn't add \(source.lastPathComponent): \(error.localizedDescription)"
+        }
+        reload()
+        sync.syncSoon()
+    }
+
+    /// Local copy of a file: the cached download, or the staged copy waiting to upload.
+    func localURL(for file: FileItem) -> URL? {
+        if file.isUploaded {
+            let cached = FileCache.url(recordID: file.id, fileName: file.file)
+            if FileManager.default.fileExists(atPath: cached.path) { return cached }
+        }
+        let staging = FileCache.pendingUploads.appendingPathComponent(file.id, isDirectory: true)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: staging.path)) ?? []
+        return names.first.map { staging.appendingPathComponent($0) }
+    }
+
+    func ensureLocal(_ file: FileItem) async -> URL? {
+        if let url = localURL(for: file) { return url }
+        guard file.isUploaded else { return nil }
+        downloading.insert(file.id)
+        defer { downloading.remove(file.id) }
+        let dest = FileCache.url(recordID: file.id, fileName: file.file)
+        do {
+            try await sync.client.download(collection: FileItem.collection, recordID: file.id, fileName: file.file, to: dest)
+            return dest
+        } catch {
+            lastError = "Couldn't download \(file.name): \(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    func open(_ file: FileItem) {
+        Task {
+            if let url = await ensureLocal(file) { NSWorkspace.shared.open(url) }
+        }
+    }
+
+    func saveCopy(of file: FileItem) {
+        Task {
+            guard let url = await ensureLocal(file) else { return }
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = file.name
+            if panel.runModal() == .OK, let target = panel.url {
+                try? FileManager.default.removeItem(at: target)
+                do { try FileManager.default.copyItem(at: url, to: target) } catch { lastError = error.localizedDescription }
+            }
+        }
+    }
+}

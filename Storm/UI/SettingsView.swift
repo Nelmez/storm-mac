@@ -1,0 +1,105 @@
+import SwiftUI
+import AppKit
+
+struct SettingsView: View {
+    @EnvironmentObject var store: AppStore
+    @State private var password = ""
+    @State private var email = ""
+    @State private var testResult: String?
+    @State private var busy = false
+
+    var body: some View {
+        Form {
+            Section("Server") {
+                TextField("Address", text: $store.serverURL, prompt: Text("http://127.0.0.1:8090"))
+                HStack {
+                    Button("Test connection") {
+                        testResult = "Checking…"
+                        Task {
+                            do { try await PocketBaseClient(baseURL: store.serverURLValue).health(); testResult = "Connected" }
+                            catch { testResult = error.localizedDescription }
+                        }
+                    }
+                    if let testResult { Text(testResult).font(.caption).foregroundStyle(.secondary) }
+                }
+            }
+
+            Section("Account") {
+                if store.isSignedIn {
+                    LabeledContent("Signed in as", value: store.accountEmail)
+                    Button("Sign out") { store.signOut() }
+                } else {
+                    TextField("Email", text: $email)
+                    SecureField("Password", text: $password)
+                    Button(busy ? "Signing in…" : "Sign in") {
+                        busy = true
+                        Task {
+                            do { try await store.signIn(email: email, password: password); password = "" }
+                            catch { testResult = error.localizedDescription }
+                            busy = false
+                        }
+                    }
+                    .disabled(busy || email.isEmpty || password.isEmpty)
+                }
+            }
+
+            Section("Sync") {
+                LabeledContent("Status", value: store.syncState.label)
+                if let detail = store.syncState.detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                LabeledContent("Changes waiting", value: "\(store.pendingChanges)")
+                if let last = store.lastSync {
+                    LabeledContent("Last sync", value: last.formatted(date: .abbreviated, time: .shortened))
+                }
+                HStack {
+                    Button("Sync now") { Task { await store.sync.syncNow() } }
+                    Button("Download everything again") { store.resyncEverything() }
+                        .help("Keeps your unsent changes")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 460)
+        .onAppear { email = store.accountEmail }
+    }
+}
+
+/// Menu bar quick add: type a task, press Return.
+struct QuickAddView: View {
+    @EnvironmentObject var store: AppStore
+    @State private var title = ""
+    @State private var dueToday = true
+    @FocusState private var focused: Bool
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextField("New task", text: $title)
+                .textFieldStyle(.roundedBorder)
+                .focused($focused)
+                .onSubmit(add)
+            Toggle("Due today", isOn: $dueToday)
+            Divider()
+            let today = store.tasks.filter { !$0.completed && ($0.due.map(Calendar.current.isDateInToday) ?? false) }
+            Text(today.isEmpty ? "Nothing due today" : "Due today").font(.caption).foregroundStyle(.secondary)
+            ForEach(today.prefix(6)) { task in
+                Button { store.toggle(task) } label: { Label(task.title, systemImage: "circle") }
+                    .buttonStyle(.plain)
+            }
+            Divider()
+            HStack {
+                SyncStatusView()
+                Spacer()
+                Button("Open Storm") { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
+            }
+        }
+        .padding(12)
+        .frame(width: 300)
+        .onAppear { focused = true }
+    }
+
+    private func add() {
+        let due = dueToday ? Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) : nil
+        store.addTask(title: title, due: due)
+        title = ""
+    }
+}
