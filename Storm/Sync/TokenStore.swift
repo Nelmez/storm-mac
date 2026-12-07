@@ -14,12 +14,12 @@ import Foundation
 /// Sign out / clearing the field deletes the file.
 enum TokenStore {
     /// PocketBase login token.
-    static var token: String? { get(.session) }
-    static func set(_ value: String?) { set(value, for: .session) }
+    static var token: String? { read(.session) }
+    static func set(_ value: String?) { write(value, for: .session) }
 
     /// Fine-grained GitHub token (Contents: read-only) for checking a private repo's releases.
-    static var githubToken: String? { get(.github) }
-    static func setGithubToken(_ value: String?) { set(value, for: .github) }
+    static var githubToken: String? { read(.github) }
+    static func setGithubToken(_ value: String?) { write(value, for: .github) }
 
     private enum Name: String { case session, github }
     private static var cache: [Name: String] = [:]
@@ -31,7 +31,7 @@ enum TokenStore {
             .appendingPathComponent(name == .session ? "session.token" : "github.token")
     }
 
-    private static func get(_ name: Name) -> String? {
+    private static func read(_ name: Name) -> String? {
         if !loaded.contains(name) {
             loaded.insert(name)
             if let data = try? Data(contentsOf: fileURL(name)), let s = String(data: data, encoding: .utf8), !s.isEmpty {
@@ -43,7 +43,7 @@ enum TokenStore {
         return cache[name]
     }
 
-    private static func set(_ value: String?, for name: Name) {
+    private static func write(_ value: String?, for name: Name) {
         let value = value?.trimmingCharacters(in: .whitespacesAndNewlines)
         cache[name] = (value?.isEmpty ?? true) ? nil : value
         loaded.insert(name)
