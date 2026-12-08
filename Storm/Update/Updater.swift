@@ -31,9 +31,10 @@ enum UpdateState: Equatable {
 ///   1. GET /repos/{repo}/releases/latest  (a fine-grained, read-only token is needed
 ///      while the repository is private)
 ///   2. the release has `Storm-<version>.zip` and `Storm-<version>.zip.sha256`
-///   3. download the zip through the asset API URL, check the SHA-256, unzip, check it
-///      is Storm and newer, keep it in a temp folder ("ready")
-///   4. "Restart to update": replace this app's bundle with the new one and relaunch
+///   3. download the zip through the asset API URL, check the SHA-256, unzip next to the
+///      installed app, check it is Storm and newer ("ready")
+///   4. "Restart to update": start the StormUpdater helper (outside the sandbox) and quit;
+///      the helper clears macOS's quarantine flag, swaps the app in and reopens it
 @MainActor
 final class Updater: ObservableObject {
     @Published private(set) var state: UpdateState = .idle
@@ -204,7 +205,10 @@ final class Updater: ObservableObject {
                 }
             }
 
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("storm-update-\(UUID().uuidString)", isDirectory: true)
+            // Unpack next to the installed app (same volume, so the helper can swap it in with
+            // a rename). If that folder isn't writable we unpack in the temp folder instead
+            // and fall back to the manual route at install time.
+            let folder = Self.stagingFolder()
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let unzip = try await run("/usr/bin/ditto", ["-x", "-k", zip.path, folder.path])
             guard unzip == 0 else { throw UpdateError("Couldn't unpack the update.") }
@@ -237,22 +241,33 @@ final class Updater: ObservableObject {
 
     // MARK: Install
 
-    /// Swaps the new app in for the running one and relaunches.
+    /// Hands the new app to the StormUpdater helper (an unsandboxed app inside Storm) and quits.
+    /// The helper waits for Storm to exit, clears the quarantine flag macOS puts on files a
+    /// sandboxed app writes, swaps the apps and reopens Storm.
     func installAndRestart() async {
         guard case .ready(let release) = state, let staged else { return }
         state = .installing
         let target = Bundle.main.bundleURL
         let fm = FileManager.default
+        let helper = target.appendingPathComponent("Contents/Library/Helpers/StormUpdater.app")
+        let stagedNextToTarget = staged.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL
+            == target.deletingLastPathComponent().standardizedFileURL
 
-        if fm.isWritableFile(atPath: target.deletingLastPathComponent().path) {
-            do {
-                _ = try fm.replaceItemAt(target, withItemAt: staged, backupItemName: nil, options: [])
-                relaunch(target)
-                return
-            } catch {
-                // Falls through to the manual route (for example macOS asked about
-                // "App Management" and the answer was No).
+        if stagedNextToTarget, fm.fileExists(atPath: helper.path) {
+            let config = NSWorkspace.OpenConfiguration()
+            config.arguments = [target.path, staged.path, String(ProcessInfo.processInfo.processIdentifier)]
+            config.activates = false
+            config.createsNewApplicationInstance = true
+            NSWorkspace.shared.openApplication(at: helper, configuration: config) { [weak self] _, error in
+                DispatchQueue.main.async {
+                    if let error {
+                        self?.state = .failed("Couldn't start the update helper (\(error.localizedDescription)).")
+                    } else {
+                        NSApp.terminate(nil)
+                    }
+                }
             }
+            return
         }
 
         // Manual route: put the new app in Downloads and show it.
@@ -262,24 +277,10 @@ final class Updater: ObservableObject {
             try? fm.removeItem(at: dest)
             try fm.copyItem(at: staged, to: dest)
             NSWorkspace.shared.activateFileViewerSelecting([dest])
-            notice = "Storm couldn't replace itself in \(target.deletingLastPathComponent().path). The new version is in your Downloads folder: quit Storm, drag it over the old one, and open it."
+            notice = "Storm can't update itself from \(target.deletingLastPathComponent().path). The new version is in your Downloads folder: quit Storm, drag it over the old one, then in Terminal run: xattr -dr com.apple.quarantine /path/to/Storm.app, and open it."
             state = .ready(release)
         } catch {
             state = .failed("Couldn't install the update (\(error.localizedDescription)).")
-        }
-    }
-
-    private func relaunch(_ url: URL) {
-        let config = NSWorkspace.OpenConfiguration()
-        config.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: url, configuration: config) { [weak self] _, error in
-            DispatchQueue.main.async {
-                if let error {
-                    self?.state = .failed("The update is installed but Storm couldn't reopen: \(error.localizedDescription). Open it from Applications.")
-                } else {
-                    NSApp.terminate(nil)
-                }
-            }
         }
     }
 
@@ -357,11 +358,28 @@ final class Updater: ObservableObject {
                            checksumAssetID: sum?["id"] as? Int)
     }
 
+    /// A fresh hidden folder next to the installed app, or in the temp folder when the
+    /// app's own folder can't be written to.
+    private static func stagingFolder() -> URL {
+        let fm = FileManager.default
+        let appsFolder = Bundle.main.bundleURL.deletingLastPathComponent()
+        if fm.isWritableFile(atPath: appsFolder.path) {
+            return appsFolder.appendingPathComponent(".StormUpdate-\(UUID().uuidString)", isDirectory: true)
+        }
+        return fm.temporaryDirectory.appendingPathComponent("storm-update-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    /// Removes leftovers of earlier updates (finished or abandoned).
     private static func purgeTemp() {
         let fm = FileManager.default
-        let items = (try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
-        for item in items where item.lastPathComponent.hasPrefix("storm-update-") {
-            try? fm.removeItem(at: item)
+        let appsFolder = Bundle.main.bundleURL.deletingLastPathComponent()
+        let places: [(URL, String)] = [(fm.temporaryDirectory, "storm-update-"),
+                                       (appsFolder, ".StormUpdate-"), (appsFolder, ".StormOld-")]
+        for (folder, prefix) in places {
+            let items = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [])) ?? []
+            for item in items where item.lastPathComponent.hasPrefix(prefix) {
+                try? fm.removeItem(at: item)
+            }
         }
     }
 }
