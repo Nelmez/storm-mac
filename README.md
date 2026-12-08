@@ -57,7 +57,7 @@ Storm checks its GitHub releases a few seconds after launch and every 6 hours, d
 a newer version in the background and shows "Restart to update" in the sidebar
 (also in Settings → Updates and Storm → Check for Updates…).
 
-* Needs a **read-only GitHub token** while the repo is private: create a fine-grained token
+* Needs a **read-only GitHub token** only if the repo is private: create a fine-grained token
   at <https://github.com/settings/personal-access-tokens/new> (only this repo, Contents:
   Read-only) and paste it in Settings → Updates.
 * Install Storm in `~/Applications` or `/Applications` so it can replace itself. Otherwise

@@ -1,6 +1,6 @@
 # Storm auto-update contract (Mac and Android)
 
-Both apps update themselves from **GitHub Releases** of their own private repository.
+Both apps update themselves from **GitHub Releases** of their own repository (public, so no token is needed).
 
 | | Mac | Android |
 |---|---|---|
@@ -10,9 +10,9 @@ Both apps update themselves from **GitHub Releases** of their own private reposi
 | Built by | `.github/workflows/release.yml` (macOS runner), on a `v*` tag or a manual run | the Android thread's workflow |
 | "Newer" test | numeric compare of the tag against the app's `CFBundleShortVersionString` | run number vs `versionCode` |
 
-## Private repository access
+## Private repository access (optional)
 
-A private repo's releases need a token. Each app has one Settings field for it:
+Only needed if the repo is made private; public repos need no token. Each app has one Settings field for it:
 
 * Create a **fine-grained personal access token** at
   <https://github.com/settings/personal-access-tokens/new>.
@@ -63,5 +63,5 @@ gets quarantined too: use the same `xattr` command once on the first install.
 
 * Mac: Actions tab → **Release Mac app** → Run workflow → type `0.2.1`; or
   `git tag v0.2.1 && git push origin v0.2.1`.
-* Cost: private repos get 2,000 free minutes a month, macOS counts 10x, so about 4 releases
+* Cost: public repos are free and unlimited. If private: 2,000 free minutes a month, macOS counts 10x, so about 4 releases
   of ~5 minutes each use 200 of the macOS-equivalent minutes. Still 0 PLN.

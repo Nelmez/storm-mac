@@ -5,8 +5,8 @@ name: Release Mac app
 #   * push a tag like v0.2.1            (git tag v0.2.1 && git push origin v0.2.1)
 #   * Actions tab -> Release Mac app -> Run workflow, and type the version (0.2.1)
 #     (this creates the tag for you)
-# Private repositories get 2,000 free Actions minutes a month and macOS minutes count
-# 10x, so each release costs roughly 30-50 of your 200 macOS minutes.
+# Public repositories get free, unlimited Actions minutes, so releases cost nothing.
+# (If the repo is made private: 2,000 free minutes a month, macOS counts 10x.)
 
 on:
   push:

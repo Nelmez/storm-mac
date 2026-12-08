@@ -67,13 +67,13 @@ struct SettingsView: View {
                     LabeledContent("GitHub token", value: "Saved")
                     Button("Remove token") { updater.setGithubToken(nil) }
                 } else {
-                    SecureField("GitHub token (read-only)", text: $githubToken, prompt: Text("github_pat_…"))
+                    SecureField("GitHub token (optional)", text: $githubToken, prompt: Text("github_pat_…"))
                     HStack {
                         Button("Save token") { updater.setGithubToken(githubToken); githubToken = "" }
                             .disabled(githubToken.trimmingCharacters(in: .whitespaces).isEmpty)
                         Link("Create one", destination: URL(string: "https://github.com/settings/personal-access-tokens/new")!)
                     }
-                    Text("The repository is private, so Storm needs a fine-grained token with only “Contents: Read-only” on it. It is stored on this Mac in Storm's own folder.")
+                    Text("Not needed while the repository is public. If it is ever made private, add a fine-grained token with only “Contents: Read-only”. It is stored on this Mac in Storm's own folder.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 LabeledContent("Status", value: statusText)
