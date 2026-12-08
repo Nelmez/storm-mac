@@ -47,12 +47,45 @@ func giveUp(_ reason: String, reopen target: URL) -> Never {
     exit(1)
 }
 
-let args = CommandLine.arguments
-guard args.count == 4 else { note("bad arguments: \(args)"); exit(2) }
-let target = URL(fileURLWithPath: args[1])
-let staged = URL(fileURLWithPath: args[2])
-let pid = Int32(args[3]) ?? 0
 let fm = FileManager.default
+
+/// macOS drops launch arguments when a sandboxed app opens another app, so Storm also
+/// leaves them in request.plist inside the .StormUpdate-* folder next to the installed app.
+/// This helper lives in Storm.app/Contents/Library/Helpers, which says where to look.
+func requestFromFile() -> [String]? {
+    let ownStorm = Bundle.main.bundleURL          // .../Storm.app/Contents/Library/Helpers/StormUpdater.app
+        .deletingLastPathComponent()              // Helpers
+        .deletingLastPathComponent()              // Library
+        .deletingLastPathComponent()              // Contents
+        .deletingLastPathComponent()              // Storm.app
+    let folder = ownStorm.deletingLastPathComponent()
+    let items = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+    let newest = items
+        .filter { $0.lastPathComponent.hasPrefix(".StormUpdate-") }
+        .sorted {
+            let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return a > b
+        }
+    for dir in newest {
+        if let info = NSDictionary(contentsOf: dir.appendingPathComponent("request.plist")) as? [String: String],
+           let t = info["target"], let s = info["staged"], let p = info["pid"] {
+            return [t, s, p]
+        }
+    }
+    note("no arguments and no request.plist next to \(ownStorm.path); reopening Storm")
+    run("/usr/bin/open", [ownStorm.path])
+    return nil
+}
+
+var params = Array(CommandLine.arguments.dropFirst())
+if params.count != 3 {
+    guard let fromFile = requestFromFile() else { exit(2) }
+    params = fromFile
+}
+let target = URL(fileURLWithPath: params[0])
+let staged = URL(fileURLWithPath: params[1])
+let pid = Int32(params[2]) ?? 0
 note("update start: target=\(target.path) staged=\(staged.path) pid=\(pid)")
 
 // 1. Wait (up to 30 s) for the running Storm to quit.

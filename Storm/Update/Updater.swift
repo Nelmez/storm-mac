@@ -254,18 +254,30 @@ final class Updater: ObservableObject {
             == target.deletingLastPathComponent().standardizedFileURL
 
         if stagedNextToTarget, fm.fileExists(atPath: helper.path) {
+            let params = [target.path, staged.path, String(ProcessInfo.processInfo.processIdentifier)]
+            // macOS ignores launch arguments from a sandboxed app, so the helper reads them
+            // from this file (it finds the .StormUpdate-* folder next to the installed app).
+            let request: NSDictionary = ["target": params[0], "staged": params[1], "pid": params[2]]
+            guard request.write(to: staged.deletingLastPathComponent().appendingPathComponent("request.plist"), atomically: true) else {
+                state = .failed("Couldn't prepare the update for installing.")
+                return
+            }
             let config = NSWorkspace.OpenConfiguration()
-            config.arguments = [target.path, staged.path, String(ProcessInfo.processInfo.processIdentifier)]
+            config.arguments = params
             config.activates = false
             config.createsNewApplicationInstance = true
             NSWorkspace.shared.openApplication(at: helper, configuration: config) { [weak self] _, error in
+                guard let error else { return }
                 DispatchQueue.main.async {
-                    if let error {
-                        self?.state = .failed("Couldn't start the update helper (\(error.localizedDescription)).")
-                    } else {
-                        NSApp.terminate(nil)
-                    }
+                    self?.state = .failed("Couldn't start the update helper (\(error.localizedDescription)).")
                 }
+            }
+            // The helper has no AppKit run loop, so it never tells LaunchServices it finished
+            // launching and the completion above only fires after a ~30 s timeout. Quit after a
+            // moment instead (a launch error arrives well before that); the helper waits for us.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                if case .failed = self?.state { return }
+                NSApp.terminate(nil)
             }
             return
         }
