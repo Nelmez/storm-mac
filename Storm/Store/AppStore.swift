@@ -22,6 +22,8 @@ final class AppStore: ObservableObject {
     @Published var downloading: Set<String> = []
     /// The ⌘K search palette (opened from the menu, toolbar or menu bar).
     @Published var searchOpen = false
+    /// A new task being written (opened by the desktop widget's "New task").
+    @Published var newTask: TaskItem?
 
     @Published var serverURL: String = UserDefaults.standard.string(forKey: "serverURL") ?? "http://127.0.0.1:8090" {
         didSet { UserDefaults.standard.set(serverURL, forKey: "serverURL") }

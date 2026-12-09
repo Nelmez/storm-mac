@@ -64,6 +64,17 @@ struct RootView: View {
             }
             .sheet(item: $editingProject) { p in ProjectEditor(project: p) }
             .sheet(isPresented: $store.searchOpen) { SearchPalette() }
+            .sheet(item: $store.newTask) { TaskEditor(task: $0) }
+            .onOpenURL { url in
+                // storm:// links from the desktop widgets.
+                switch url.host {
+                case "new-task":
+                    store.newTask = TaskItem(title: "", due: Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()))
+                case "search": store.searchOpen = true
+                case "calendar": selection = .calendar
+                default: selection = .today
+                }
+            }
             .overlay(alignment: .bottom) { banner }
             .alert("Updates", isPresented: Binding(get: { updater.notice != nil }, set: { if !$0 { updater.notice = nil } })) {
                 Button("OK") { updater.notice = nil }

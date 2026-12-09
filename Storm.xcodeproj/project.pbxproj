@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000040 /* StormUpdater.app in Embed Helper */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041 /* StormUpdater.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		A10000000000000000000061 /* StormWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000060 /* StormWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -18,6 +19,13 @@
 			remoteGlobalIDString = A10000000000000000000044;
 			remoteInfo = StormUpdater;
 		};
+		A10000000000000000000065 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000009 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000064;
+			remoteInfo = StormWidget;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
@@ -25,6 +33,9 @@
 		A10000000000000000000041 /* StormUpdater.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StormUpdater.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000010 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000011 /* Storm.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Storm.entitlements; sourceTree = "<group>"; };
+		A10000000000000000000060 /* StormWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = StormWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1000000000000000000006E /* StormWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = StormWidget.entitlements; sourceTree = "<group>"; };
+		A1000000000000000000006F /* StormWidget-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "StormWidget-Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -36,6 +47,16 @@
 		A10000000000000000000042 /* StormUpdater */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = StormUpdater;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000062 /* StormWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = StormWidget;
+			sourceTree = "<group>";
+		};
+		A1000000000000000000006D /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -50,6 +71,17 @@
 				A10000000000000000000040 /* StormUpdater.app in Embed Helper */,
 			);
 			name = "Embed Helper";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000063 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A10000000000000000000061 /* StormWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -69,6 +101,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000068 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -77,6 +116,8 @@
 			children = (
 				A10000000000000000000002 /* Storm */,
 				A10000000000000000000042 /* StormUpdater */,
+				A10000000000000000000062 /* StormWidget */,
+				A1000000000000000000006D /* Shared */,
 				A10000000000000000000012 /* Config */,
 				A10000000000000000000005 /* Products */,
 			);
@@ -87,6 +128,7 @@
 			children = (
 				A10000000000000000000001 /* Storm.app */,
 				A10000000000000000000041 /* StormUpdater.app */,
+				A10000000000000000000060 /* StormWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -96,6 +138,8 @@
 			children = (
 				A10000000000000000000010 /* Info.plist */,
 				A10000000000000000000011 /* Storm.entitlements */,
+				A1000000000000000000006E /* StormWidget.entitlements */,
+				A1000000000000000000006F /* StormWidget-Info.plist */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -111,14 +155,17 @@
 				A10000000000000000000003 /* Frameworks */,
 				A10000000000000000000008 /* Resources */,
 				A10000000000000000000046 /* Embed Helper */,
+				A10000000000000000000063 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				A10000000000000000000045 /* PBXTargetDependency */,
+				A10000000000000000000066 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000002 /* Storm */,
+				A1000000000000000000006D /* Shared */,
 			);
 			name = Storm;
 			packageProductDependencies = (
@@ -148,6 +195,29 @@
 			productReference = A10000000000000000000041 /* StormUpdater.app */;
 			productType = "com.apple.product-type.application";
 		};
+		A10000000000000000000064 /* StormWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1000000000000000000006A /* Build configuration list for PBXNativeTarget "StormWidget" */;
+			buildPhases = (
+				A10000000000000000000067 /* Sources */,
+				A10000000000000000000068 /* Frameworks */,
+				A10000000000000000000069 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A10000000000000000000062 /* StormWidget */,
+				A1000000000000000000006D /* Shared */,
+			);
+			name = StormWidget;
+			packageProductDependencies = (
+			);
+			productName = StormWidget;
+			productReference = A10000000000000000000060 /* StormWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXTargetDependency section */
@@ -155,6 +225,11 @@
 			isa = PBXTargetDependency;
 			target = A10000000000000000000044 /* StormUpdater */;
 			targetProxy = A10000000000000000000043 /* PBXContainerItemProxy */;
+		};
+		A10000000000000000000066 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000064 /* StormWidget */;
+			targetProxy = A10000000000000000000065 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -187,12 +262,20 @@
 			targets = (
 				A10000000000000000000006 /* Storm */,
 				A10000000000000000000044 /* StormUpdater */,
+				A10000000000000000000064 /* StormWidget */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		A10000000000000000000008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000069 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -210,6 +293,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A10000000000000000000047 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000067 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -363,6 +453,60 @@
 			};
 			name = Release;
 		};
+		A1000000000000000000006B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/StormWidget.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/StormWidget-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Storm;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.storm.mac.StormWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A1000000000000000000006C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/StormWidget.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/StormWidget-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Storm;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.storm.mac.StormWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -389,6 +533,15 @@
 			buildConfigurations = (
 				A10000000000000000000051 /* Debug */,
 				A10000000000000000000052 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1000000000000000000006A /* Build configuration list for PBXNativeTarget "StormWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1000000000000000000006B /* Debug */,
+				A1000000000000000000006C /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

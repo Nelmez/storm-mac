@@ -14,10 +14,12 @@ struct StormApp: App {
                 .environmentObject(updater)
                 .environmentObject(weather)
                 .frame(minWidth: 960, minHeight: 620)
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .onAppear {
                     store.reminders.requestPermission()
                     updater.start()
                     weather.start()
+                    WidgetBridge.shared.attach(store: store, weather: weather)
                     if store.isSignedIn { store.sync.start() }
                 }
         }
