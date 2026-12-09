@@ -230,7 +230,7 @@ struct FileItem: SyncModel {
     /// The stored filename on the server. Empty until the upload has gone through.
     var file: String = ""
     var deleted: Date?
-    // Drive extras (server migration 1765300000_storm_drive_extras.js). Read-only here: renames and moves
+    // Drive extras (server migration 1765310000_storm_drive_extras.js). Read-only here: renames and moves
     // never send them, so they survive edits. Empty/nil on a server without the migration.
     var size: Int64?
     var sha256: String = ""

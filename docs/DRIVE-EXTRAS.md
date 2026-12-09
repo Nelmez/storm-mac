@@ -4,7 +4,7 @@ Shared rules for the Mac app and the Android app (`DrivePlans.kt` there).
 
 ## Server
 
-`server/pb_migrations/1765300000_storm_drive_extras.js` adds to `files`:
+`server/pb_migrations/1765310000_storm_drive_extras.js` adds to `files`:
 
 | Field | Meaning |
 |---|---|
