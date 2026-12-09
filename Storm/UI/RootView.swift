@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 enum SidebarItem: Hashable {
     case today, tasks, calendar, timetable, drive, photos
@@ -8,18 +9,20 @@ enum SidebarItem: Hashable {
 struct RootView: View {
     @EnvironmentObject var store: AppStore
     @EnvironmentObject var updater: Updater
-    @State private var selection: SidebarItem? = .today
     @State private var editingProject: Project?
+    @Environment(\.storm) var t
 
     var body: some View {
         if !store.hasAccount {
             LoginView()
         } else {
             NavigationSplitView {
-                List(selection: $selection) {
+                List(selection: $store.section) {
                     Section {
                         Label("Today", systemImage: "sun.max").tag(SidebarItem.today)
+                            .badge(todayCount)
                         Label("Tasks", systemImage: "checklist").tag(SidebarItem.tasks)
+                            .badge(store.tasks.filter { !$0.completed }.count)
                         Label("Calendar", systemImage: "calendar").tag(SidebarItem.calendar)
                         Label("Timetable", systemImage: "graduationcap").tag(SidebarItem.timetable)
                         Label("Drive", systemImage: "externaldrive").tag(SidebarItem.drive)
@@ -29,6 +32,7 @@ struct RootView: View {
                         ForEach(store.projects) { p in
                             Label { Text(p.name) } icon: { Image(systemName: "circle.fill").foregroundStyle(Color(hex: p.color)) }
                                 .tag(SidebarItem.project(p.id))
+                                .badge(store.tasks.filter { !$0.completed && $0.project == p.id }.count)
                                 .contextMenu {
                                     Button("Edit…") { editingProject = p }
                                     Button("Delete", role: .destructive) { store.delete(p) }
@@ -51,7 +55,14 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } detail: {
-                detail
+                ZStack {
+                    detail
+                        .id(store.section ?? .today)
+                        .transition(.opacity.combined(with: .offset(y: 6)))
+                }
+                    .animation(Motion.standard, value: store.section)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(t.surface)
                     .toolbar {
                         ToolbarItem {
                             Button { store.searchOpen = true } label: { Label("Search", systemImage: "magnifyingglass") }
@@ -72,11 +83,11 @@ struct RootView: View {
                 case "new-task":
                     store.newTask = TaskItem(title: "", due: Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()))
                 case "search": store.searchOpen = true
-                case "calendar": selection = .calendar
-                default: selection = .today
+                case "calendar": store.section = .calendar
+                default: store.section = .today
                 }
             }
-            .overlay(alignment: .bottom) { banner }
+            .overlay(alignment: .bottom) { banner.animation(Motion.standard, value: store.lastError) }
             .alert("Updates", isPresented: Binding(get: { updater.notice != nil }, set: { if !$0 { updater.notice = nil } })) {
                 Button("OK") { updater.notice = nil }
             } message: {
@@ -86,7 +97,7 @@ struct RootView: View {
     }
 
     @ViewBuilder private var detail: some View {
-        switch selection ?? .today {
+        switch store.section ?? .today {
         case .today: TodayView()
         case .tasks: TasksView(projectID: nil)
         case .calendar: CalendarView()
@@ -97,6 +108,12 @@ struct RootView: View {
         }
     }
 
+    /// Tasks due today or overdue that are still open.
+    private var todayCount: Int {
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date()))!
+        return store.tasks.filter { !$0.completed && ($0.due ?? .distantFuture) < end }.count
+    }
+
     @ViewBuilder private var banner: some View {
         if case .needsSignIn(let msg) = store.syncState {
             HStack {
@@ -105,8 +122,12 @@ struct RootView: View {
                 SettingsLink { Text("Sign in…") }
             }
             .padding(10)
-            .background(.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 4)
+            .padding(10)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(t.amber.opacity(0.5)))
             .padding()
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         } else if let err = store.lastError {
             HStack {
                 Image(systemName: "exclamationmark.triangle")
@@ -115,14 +136,17 @@ struct RootView: View {
                 Button("Dismiss") { store.lastError = nil }
             }
             .padding(10)
-            .background(.yellow.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(t.amber.opacity(0.5)))
             .padding()
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 }
 
 struct LoginView: View {
     @EnvironmentObject var store: AppStore
+    @Environment(\.storm) var t
     @State private var email = ""
     @State private var password = ""
     @State private var busy = false
@@ -130,8 +154,8 @@ struct LoginView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "cloud.bolt.fill").font(.system(size: 48)).foregroundStyle(.blue)
-            Text("Storm").font(.largeTitle.bold())
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 88, height: 88)
+            Text("Storm").font(.system(size: 30, weight: .semibold))
             Text("Sign in to your own PocketBase server.").foregroundStyle(.secondary)
             Form {
                 TextField("Server", text: $store.serverURL, prompt: Text("http://127.0.0.1:8090"))
@@ -148,8 +172,11 @@ struct LoginView: View {
                     busy = false
                 }
             } label: {
-                if busy { ProgressView().controlSize(.small) } else { Text("Sign in").frame(width: 120) }
+                if busy { ProgressView().controlSize(.small).frame(width: 120) } else { Text("Sign in").frame(width: 120) }
             }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
             .keyboardShortcut(.defaultAction)
             .disabled(busy || email.isEmpty || password.isEmpty)
             Text("On this Mac the server is usually http://127.0.0.1:8090.\nFrom elsewhere, use your Mac's Tailscale address.")
@@ -157,6 +184,7 @@ struct LoginView: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(t.surface)
     }
 }
 

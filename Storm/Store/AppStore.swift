@@ -24,6 +24,8 @@ final class AppStore: ObservableObject {
     @Published var searchOpen = false
     /// A new task being written (opened by the desktop widget's "New task").
     @Published var newTask: TaskItem?
+    /// Which sidebar page is showing (Today's "Calendar" / "All tasks" links switch it).
+    @Published var section: SidebarItem? = .today
 
     @Published var serverURL: String = UserDefaults.standard.string(forKey: "serverURL") ?? "http://127.0.0.1:8090" {
         didSet { UserDefaults.standard.set(serverURL, forKey: "serverURL") }
@@ -53,7 +55,8 @@ final class AppStore: ObservableObject {
             .appendingPathComponent("Storm", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         do {
-            db = try LocalDatabase(url: dir.appendingPathComponent("storm.sqlite"))
+            db = try LocalDatabase(url: Demo.isOn ? Demo.databaseURL() : dir.appendingPathComponent("storm.sqlite"))
+            if Demo.isOn { Demo.seed(db); accountEmail = "demo@example.com" }
         } catch {
             fatalError("Storm could not open its local database: \(error)")
         }
@@ -185,6 +188,11 @@ final class AppStore: ObservableObject {
         let day = Timetable.nextLessonDay(lessons, subject: subject, after: Date())
         let due = day.flatMap { Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: $0) }
         save(TaskItem(title: trimmed, due: due, subject: subject))
+    }
+
+    /// A project's colour, or `fallback` for no project.
+    func projectColor(_ id: String?, fallback: Color) -> Color {
+        project(id).map { Color(hex: $0.color) } ?? fallback
     }
 
     func project(_ id: String?) -> Project? {

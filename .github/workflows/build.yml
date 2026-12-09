@@ -19,3 +19,20 @@ jobs:
         run: |
           xcodebuild -project Storm.xcodeproj -scheme Storm -configuration Debug \
             -derivedDataPath build CODE_SIGN_IDENTITY="-" build
+      - name: Screenshots (demo data)
+        # Opens the app with sample data, saves a picture of each screen and theme, then quits.
+        run: |
+          APP="build/Build/Products/Debug/Storm.app/Contents/MacOS/Storm"
+          ( "$APP" -StormDemo -StormShots > shots.log 2>&1 & echo $! > app.pid )
+          for i in $(seq 1 120); do grep -q "StormShots: done" shots.log && break; sleep 1; done
+          cat shots.log | grep StormShots || true
+          kill "$(cat app.pid)" 2>/dev/null || true
+          DIR=$(grep -m1 "^StormShots: /" shots.log | sed 's/^StormShots: //')
+          mkdir -p shots
+          if [ -n "$DIR" ] && [ -d "$DIR" ]; then cp "$DIR"/*.png shots/ || true; fi
+          ls -la shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots/
+          if-no-files-found: warn

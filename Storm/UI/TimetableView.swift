@@ -67,6 +67,7 @@ struct TimetableView: View {
                 }
             }
         }
+        .stormListBackground()
         .navigationTitle("Timetable")
         .toolbar {
             ToolbarItem {

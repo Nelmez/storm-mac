@@ -1,85 +1,14 @@
 import SwiftUI
 
-struct TodayView: View {
-    @EnvironmentObject var store: AppStore
-    @EnvironmentObject var weather: WeatherStore
-    @State private var editingEvent: CalendarEvent?
-    @State private var newTitle = ""
-
-    var body: some View {
-        let cal = Calendar.current
-        let start = cal.startOfDay(for: Date())
-        let end = cal.date(byAdding: .day, value: 1, to: start)!
-        let todays = Recurrence.expand(store.events, from: start, to: end.addingTimeInterval(-1))
-        let due = store.tasks.filter { !$0.completed && ($0.due ?? .distantFuture) < end }
-            .sorted { ($0.due ?? .distantPast) < ($1.due ?? .distantPast) }
-
-        let lessons = Timetable.lessons(store.lessons, on: start)
-        List {
-            if weather.enabled && weather.forecast?.now() != nil {
-                Section("Weather") { WeatherCard() }
-            }
-            if !lessons.isEmpty {
-                Section("Lessons") {
-                    ForEach(lessons) { LessonRow(lesson: $0, date: start) }
-                }
-            }
-            Section("Schedule") {
-                if todays.isEmpty { Text("No events today").foregroundStyle(.secondary) }
-                ForEach(todays) { occ in
-                    EventRow(occurrence: occ).onTapGesture(count: 2) { editingEvent = occ.event }
-                }
-            }
-            Section("Tasks due") {
-                HStack {
-                    Image(systemName: "plus.circle").foregroundStyle(.secondary)
-                    TextField("Add a task for today", text: $newTitle)
-                        .textFieldStyle(.plain)
-                        .onSubmit {
-                            store.addTask(title: newTitle, due: cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date()))
-                            newTitle = ""
-                        }
-                }
-                if due.isEmpty { Text("All clear").foregroundStyle(.secondary) }
-                ForEach(due) { TaskRow(task: $0) }
-            }
-        }
-        .navigationTitle(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)))
-        .sheet(item: $editingEvent) { EventEditor(event: $0) }
-    }
-}
-
-struct EventRow: View {
-    @EnvironmentObject var store: AppStore
-    @EnvironmentObject var weather: WeatherStore
-    let occurrence: Occurrence
-
-    var body: some View {
-        HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 2)
-                .fill(Color(hex: store.project(occurrence.event.project)?.color ?? "#3b82f6"))
-                .frame(width: 4, height: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(occurrence.event.title)
-                Text(occurrence.event.allDay ? "All day" : "\(Fmt.time(occurrence.start)) – \(Fmt.time(occurrence.end))")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            if occurrence.event.isRecurring { Image(systemName: "repeat").foregroundStyle(.secondary).font(.caption) }
-            if !occurrence.event.reminders.isEmpty { Image(systemName: "bell").foregroundStyle(.secondary).font(.caption) }
-            if occurrence.end > Date(), let w = weather.forEvent(start: occurrence.start, allDay: occurrence.event.allDay) {
-                WeatherTag(hour: w)
-            }
-        }
-    }
-}
-
 struct CalendarView: View {
     @EnvironmentObject var store: AppStore
     @EnvironmentObject var weather: WeatherStore
+    @Environment(\.storm) var t
     @State private var month = Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: Date()))!
     @State private var selectedDay = Calendar.current.startOfDay(for: Date())
     @State private var editingEvent: CalendarEvent?
+    /// +1 / -1: which way the month grid slides.
+    @State private var direction = 1
 
     private let cal = Calendar.current
 
@@ -96,72 +25,122 @@ struct CalendarView: View {
         let byDay = Dictionary(grouping: occurrences) { cal.startOfDay(for: $0.start) }
         let symbols = Array(cal.shortWeekdaySymbols[(cal.firstWeekday - 1)...] + cal.shortWeekdaySymbols[..<(cal.firstWeekday - 1)])
 
-        HSplitView {
-            VStack(spacing: 4) {
-                HStack {
-                    Text(month.formatted(.dateTime.month(.wide).year())).font(.title2.bold())
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(month.formatted(.dateTime.month(.wide).year()))
+                        .font(.system(size: 26, weight: .semibold))
+                        .contentTransition(.numericText(countsDown: direction < 0))
                     Spacer()
-                    Button { shift(-1) } label: { Image(systemName: "chevron.left") }
-                    Button("Today") {
-                        month = cal.date(from: cal.dateComponents([.year, .month], from: Date()))!
-                        selectedDay = cal.startOfDay(for: Date())
+                    HStack(spacing: 2) {
+                        RoundIconButton(systemImage: "chevron.left", help: "Previous month") { shift(-1) }
+                        Button("Today") {
+                            let target = cal.date(from: cal.dateComponents([.year, .month], from: Date()))!
+                            direction = target < month ? -1 : 1
+                            withAnimation(Motion.standard) {
+                                month = target
+                                selectedDay = cal.startOfDay(for: Date())
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        RoundIconButton(systemImage: "chevron.right", help: "Next month") { shift(1) }
                     }
-                    Button { shift(1) } label: { Image(systemName: "chevron.right") }
                 }
-                .padding(.horizontal).padding(.top, 8)
 
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
-                    ForEach(symbols, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                HStack(spacing: 4) {
+                    ForEach(symbols, id: \.self) {
+                        Text($0.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(t.onSurfaceVariant)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 8)
+                    }
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
                     ForEach(days, id: \.self) { day in
                         DayCell(day: day,
                                 inMonth: cal.isDate(day, equalTo: month, toGranularity: .month),
                                 selected: cal.isDate(day, inSameDayAs: selectedDay),
                                 items: byDay[day] ?? [])
                             .onTapGesture(count: 2) { newEvent(on: day) }
-                            .onTapGesture { selectedDay = day }
+                            .onTapGesture { withAnimation(Motion.quick) { selectedDay = day } }
                     }
                 }
-                .padding(.horizontal, 8)
+                .id(month)
+                .transition(.asymmetric(
+                    insertion: .move(edge: direction > 0 ? .trailing : .leading).combined(with: .opacity),
+                    removal: .opacity))
                 Spacer(minLength: 0)
             }
+            .padding(20)
             .frame(minWidth: 520)
+            .clipped()
 
-            VStack(alignment: .leading) {
-                HStack {
-                    Text(Fmt.day(selectedDay)).font(.headline)
-                    if let d = weather.forecast?.day(selectedDay) {
-                        HStack(spacing: 3) {
-                            WeatherSymbol(kind: d.kind, isDay: true)
-                            Text("\(celsius(d.maxC)) / \(celsius(d.minC))").monospacedDigit()
-                        }
-                        .font(.callout).foregroundStyle(.secondary)
-                        .help(d.kind.label)
-                    }
-                    Spacer()
-                    Button { newEvent(on: selectedDay) } label: { Label("New event", systemImage: "plus") }
-                }
-                .padding([.horizontal, .top])
-                List {
-                    let items = byDay[selectedDay] ?? []
-                    if items.isEmpty { Text("No events").foregroundStyle(.secondary) }
-                    ForEach(items) { occ in
-                        EventRow(occurrence: occ)
-                            .onTapGesture(count: 2) { editingEvent = occ.event }
-                            .contextMenu {
-                                Button("Edit…") { editingEvent = occ.event }
-                                Button(occ.event.isRecurring ? "Delete all repeats" : "Delete", role: .destructive) { store.delete(occ.event) }
-                            }
-                    }
-                }
-            }
-            .frame(minWidth: 260, idealWidth: 300)
+            dayPanel(byDay[selectedDay] ?? [])
+                .frame(width: 300)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(t.surfaceContainer.opacity(0.6))
         }
+        .background(t.surface)
         .navigationTitle("Calendar")
+        .toolbar {
+            ToolbarItem {
+                Button { newEvent(on: selectedDay) } label: { Label("New event", systemImage: "plus") }
+                    .help("New event on \(Fmt.day(selectedDay))")
+            }
+        }
         .sheet(item: $editingEvent) { EventEditor(event: $0) }
     }
 
+    private func dayPanel(_ items: [Occurrence]) -> some View {
+        let sorted = items.sorted { ($0.event.allDay ? 0 : 1, $0.start) < ($1.event.allDay ? 0 : 1, $1.start) }
+        return VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(selectedDay.formatted(.dateTime.weekday(.wide)).uppercased())
+                    .font(.caption.weight(.semibold)).tracking(0.6).foregroundStyle(t.primary)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(selectedDay.formatted(.dateTime.day().month(.wide))).font(.title2.weight(.semibold))
+                    Spacer()
+                    if let d = weather.forecast?.day(selectedDay) {
+                        HStack(spacing: 4) {
+                            WeatherSymbol(kind: d.kind, isDay: true)
+                            Text("\(celsius(d.maxC)) / \(celsius(d.minC))").monospacedDigit()
+                        }
+                        .font(.callout).foregroundStyle(t.onSurfaceVariant)
+                        .help(d.kind.label)
+                    }
+                }
+            }
+            ScrollView {
+                VStack(spacing: 8) {
+                    if sorted.isEmpty {
+                        VStack(spacing: 10) {
+                            IconTile(systemImage: "calendar", color: t.primary)
+                            Text("No events").font(.headline)
+                            Button("New event") { newEvent(on: selectedDay) }
+                                .buttonStyle(.borderedProminent)
+                                .buttonBorderShape(.capsule)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 40)
+                    }
+                    ForEach(sorted) { occ in
+                        EventCardRow(occurrence: occ, showTime: true) { editingEvent = occ.event }
+                            .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                    }
+                }
+                .animation(Motion.standard, value: sorted.map(\.id))
+            }
+            .scrollContentBackground(.hidden)
+        }
+        .padding(18)
+        .id(selectedDay)
+        .transition(.opacity)
+    }
+
     private func shift(_ months: Int) {
-        month = cal.date(byAdding: .month, value: months, to: month)!
+        direction = months
+        withAnimation(Motion.standard) {
+            month = cal.date(byAdding: .month, value: months, to: month)!
+        }
     }
 
     private func newEvent(on day: Date) {
@@ -170,35 +149,65 @@ struct CalendarView: View {
     }
 }
 
+/// Small round icon button (month arrows).
+struct RoundIconButton: View {
+    @Environment(\.storm) var t
+    let systemImage: String
+    let help: String
+    let action: () -> Void
+    @State var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage).font(.callout.weight(.semibold))
+                .frame(width: 28, height: 28)
+                .background(hover ? t.surfaceContainerHigh : .clear, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(Motion.quick) { hover = h } }
+        .help(help)
+    }
+}
+
 private struct DayCell: View {
     @EnvironmentObject var store: AppStore
+    @Environment(\.storm) var t
     let day: Date
     let inMonth: Bool
     let selected: Bool
     let items: [Occurrence]
+    @State var hover = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let today = Calendar.current.isDateInToday(day)
+        VStack(alignment: .leading, spacing: 3) {
             Text("\(Calendar.current.component(.day, from: day))")
-                .font(.caption.bold())
-                .foregroundStyle(Calendar.current.isDateInToday(day) ? Color.white : (inMonth ? .primary : .secondary))
-                .padding(3)
-                .background(Calendar.current.isDateInToday(day) ? Circle().fill(Color.accentColor) : nil)
+                .font(.callout.weight(today ? .bold : .medium)).monospacedDigit()
+                .foregroundStyle(today ? t.onPrimary : (inMonth ? Color.primary : t.onSurfaceVariant.opacity(0.6)))
+                .frame(width: 24, height: 24)
+                .background(today ? Circle().fill(t.primary) : nil)
             ForEach(items.prefix(3)) { occ in
-                Text(occ.event.title)
-                    .font(.caption2)
-                    .lineLimit(1)
-                    .padding(.horizontal, 3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(hex: store.project(occ.event.project)?.color ?? "#3b82f6").opacity(0.25), in: RoundedRectangle(cornerRadius: 3))
+                let c = store.projectColor(occ.event.project, fallback: t.primary)
+                HStack(spacing: 4) {
+                    if !occ.event.allDay { Circle().fill(c).frame(width: 5, height: 5) }
+                    Text(occ.event.title).lineLimit(1)
+                }
+                .font(.caption2.weight(.medium))
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(occ.event.allDay ? c.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
             }
-            if items.count > 3 { Text("+\(items.count - 3) more").font(.caption2).foregroundStyle(.secondary) }
+            if items.count > 3 { Text("+\(items.count - 3) more").font(.caption2).foregroundStyle(t.onSurfaceVariant).padding(.leading, 5) }
             Spacer(minLength: 0)
         }
-        .padding(4)
-        .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
-        .background(selected ? Color.accentColor.opacity(0.12) : Color.gray.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+        .padding(5)
+        .frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
+        .background(selected ? t.primaryContainer : (hover ? t.surfaceContainerHigh : (inMonth ? t.surfaceContainer : .clear)),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .animation(Motion.quick, value: selected)
     }
 }
 
