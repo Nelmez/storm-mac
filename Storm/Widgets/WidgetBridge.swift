@@ -11,6 +11,8 @@ final class WidgetBridge {
     private weak var store: AppStore?
     private weak var weather: WeatherStore?
     private var midnight: Timer?
+    private var lastPublished: Data?
+    private var lastPublishedAt = Date.distantPast
 
     func attach(store: AppStore, weather: WeatherStore) {
         guard self.store == nil else { return }
@@ -30,6 +32,13 @@ final class WidgetBridge {
     func publish() {
         guard let store, let weather else { return }
         let snapshot = Self.snapshot(store: store, weather: weather)
+        // Skip the write and widget reload when nothing the widgets show has changed.
+        var comparable = snapshot
+        comparable.generatedAt = .distantPast
+        let key = try? JSONEncoder().encode(comparable)
+        if let key, key == lastPublished, Date().timeIntervalSince(lastPublishedAt) < 15 * 60 { return }
+        lastPublished = key
+        lastPublishedAt = Date()
         do {
             try snapshot.save()
             WidgetCenter.shared.reloadAllTimelines()

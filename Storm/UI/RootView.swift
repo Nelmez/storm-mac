@@ -6,9 +6,17 @@ enum SidebarItem: Hashable {
     case project(String)
 }
 
+/// Which sidebar page is showing. Kept apart from AppStore so that clicking in the sidebar only
+/// redraws the sidebar and the page, not every row that watches the data.
+@MainActor
+final class Navigator: ObservableObject {
+    @Published var section: SidebarItem? = .today
+}
+
 struct RootView: View {
     @EnvironmentObject var store: AppStore
     @EnvironmentObject var updater: Updater
+    @EnvironmentObject var nav: Navigator
     @State private var editingProject: Project?
     @Environment(\.storm) var t
 
@@ -16,13 +24,14 @@ struct RootView: View {
         if !store.hasAccount {
             LoginView()
         } else {
+            let badges = counts
             NavigationSplitView {
-                List(selection: $store.section) {
+                List(selection: $nav.section) {
                     Section {
                         Label("Today", systemImage: "sun.max").tag(SidebarItem.today)
-                            .badge(todayCount)
+                            .badge(badges.today)
                         Label("Tasks", systemImage: "checklist").tag(SidebarItem.tasks)
-                            .badge(store.tasks.filter { !$0.completed }.count)
+                            .badge(badges.open)
                         Label("Calendar", systemImage: "calendar").tag(SidebarItem.calendar)
                         Label("Timetable", systemImage: "graduationcap").tag(SidebarItem.timetable)
                         Label("Drive", systemImage: "externaldrive").tag(SidebarItem.drive)
@@ -32,7 +41,7 @@ struct RootView: View {
                         ForEach(store.projects) { p in
                             Label { Text(p.name) } icon: { Image(systemName: "circle.fill").foregroundStyle(Color(hex: p.color)) }
                                 .tag(SidebarItem.project(p.id))
-                                .badge(store.tasks.filter { !$0.completed && $0.project == p.id }.count)
+                                .badge(badges.byProject[p.id] ?? 0)
                                 .contextMenu {
                                     Button("Edit…") { editingProject = p }
                                     Button("Delete", role: .destructive) { store.delete(p) }
@@ -55,12 +64,7 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } detail: {
-                ZStack {
-                    detail
-                        .id(store.section ?? .today)
-                        .transition(.opacity.combined(with: .offset(y: 6)))
-                }
-                    .animation(Motion.standard, value: store.section)
+                detail
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(t.surface)
                     .toolbar {
@@ -83,8 +87,8 @@ struct RootView: View {
                 case "new-task":
                     store.newTask = TaskItem(title: "", due: Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()))
                 case "search": store.searchOpen = true
-                case "calendar": store.section = .calendar
-                default: store.section = .today
+                case "calendar": nav.section = .calendar
+                default: nav.section = .today
                 }
             }
             .overlay(alignment: .bottom) { banner.animation(Motion.standard, value: store.lastError) }
@@ -97,7 +101,7 @@ struct RootView: View {
     }
 
     @ViewBuilder private var detail: some View {
-        switch store.section ?? .today {
+        switch nav.section ?? .today {
         case .today: TodayView()
         case .tasks: TasksView(projectID: nil)
         case .calendar: CalendarView()
@@ -108,10 +112,17 @@ struct RootView: View {
         }
     }
 
-    /// Tasks due today or overdue that are still open.
-    private var todayCount: Int {
+    /// Sidebar badges, worked out in one pass over the tasks.
+    private var counts: (today: Int, open: Int, byProject: [String: Int]) {
         let end = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date()))!
-        return store.tasks.filter { !$0.completed && ($0.due ?? .distantFuture) < end }.count
+        var today = 0, open = 0
+        var byProject: [String: Int] = [:]
+        for t in store.tasks where !t.completed {
+            open += 1
+            if (t.due ?? .distantFuture) < end { today += 1 }
+            if let p = t.project { byProject[p, default: 0] += 1 }
+        }
+        return (today, open, byProject)
     }
 
     @ViewBuilder private var banner: some View {

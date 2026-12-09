@@ -5,6 +5,7 @@ import SwiftUI
 struct TodayView: View {
     @EnvironmentObject var store: AppStore
     @EnvironmentObject var weather: WeatherStore
+    @EnvironmentObject var nav: Navigator
     @Environment(\.storm) var t
     @State private var editingEvent: CalendarEvent?
     @State private var editingTask: TaskItem?
@@ -38,14 +39,14 @@ struct TodayView: View {
             header(now: now)
 
             HeroCard(open: todays.count - done, done: done, overdue: overdue.count,
-                     eventsLeft: upcoming.count, eventsTotal: timed.count) { store.section = .tasks }
+                     eventsLeft: upcoming.count, eventsTotal: timed.count) { nav.section = .tasks }
                 .padding(.top, 18)
 
             if weather.enabled && weather.forecast?.now() != nil {
                 StormCard(padding: 16) { WeatherCard() }.padding(.top, 12)
             }
 
-            SectionTitle(title: "Next up") { TextLink("Calendar") { store.section = .calendar } }
+            SectionTitle(title: "Next up") { TextLink("Calendar") { nav.section = .calendar } }
             if !allDay.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(allDay) { o in
@@ -78,7 +79,7 @@ struct TodayView: View {
 
             if !lessons.isEmpty {
                 let left = lessons.filter { $0.end > ClockTime.from(now) }.count
-                SectionTitle(title: "Lessons", count: left) { TextLink("Timetable") { store.section = .timetable } }
+                SectionTitle(title: "Lessons", count: left) { TextLink("Timetable") { nav.section = .timetable } }
                 StormCard(padding: 8) {
                     VStack(spacing: 2) {
                         ForEach(lessons) { LessonRow(lesson: $0, date: start).padding(.horizontal, 6).padding(.vertical, 4) }
@@ -91,7 +92,7 @@ struct TodayView: View {
                 TaskCard(tasks: overdue) { editingTask = $0 }
             }
 
-            SectionTitle(title: "Today's tasks", count: todays.count) { TextLink("All tasks") { store.section = .tasks } }
+            SectionTitle(title: "Today's tasks", count: todays.count) { TextLink("All tasks") { nav.section = .tasks } }
             QuickAddField(placeholder: "Add a task for today") { title in
                 store.addTask(title: title, due: cal.date(bySettingHour: 12, minute: 0, second: 0, of: now))
             }

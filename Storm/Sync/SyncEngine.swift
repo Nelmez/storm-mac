@@ -106,7 +106,7 @@ final class SyncEngine {
 
     func syncNow() async {
         guard TokenStore.token != nil else {
-            store.syncState = .needsSignIn("Sign in to sync. Your changes are kept on this Mac.")
+            store.setSync(.needsSignIn("Sign in to sync. Your changes are kept on this Mac."))
             return
         }
         if running { again = true; return }
@@ -115,7 +115,7 @@ final class SyncEngine {
 
         repeat {
             again = false
-            store.syncState = .syncing
+            store.setSync(.syncing)
             do {
                 let client = self.client
                 try await refreshTokenIfOld(client)
@@ -129,22 +129,22 @@ final class SyncEngine {
                 store.lastSync = Date()
                 store.reload()
                 if missing.isEmpty {
-                    store.syncState = .idle
+                    store.setSync(.idle)
                 } else {
-                    store.syncState = .error("The server is missing Storm's schema for: \(missing.joined(separator: ", ")). Copy server/pb_migrations into ~/StormServer/pb_migrations and restart PocketBase. Changes are kept on this Mac until then.")
+                    store.setSync(.error("The server is missing Storm's schema for: \(missing.joined(separator: ", ")). Copy server/pb_migrations into ~/StormServer/pb_migrations and restart PocketBase. Changes are kept on this Mac until then."))
                 }
             } catch let e as PBError where e.isAuth {
                 TokenStore.set(nil)
                 store.reload()
-                store.syncState = .needsSignIn("Your session expired. Sign in again; nothing on this Mac was lost.")
+                store.setSync(.needsSignIn("Your session expired. Sign in again; nothing on this Mac was lost."))
                 return
             } catch let e as PBError where e.status == 0 {
                 store.reload()
-                store.syncState = .offline(e.message)
+                store.setSync(.offline(e.message))
                 return
             } catch {
                 store.reload()
-                store.syncState = .error(error.localizedDescription)
+                store.setSync(.error(error.localizedDescription))
                 return
             }
         } while again

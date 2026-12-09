@@ -40,7 +40,7 @@ enum ThemeKeys {
 }
 
 /// The colour roles the screens use. Names follow Material 3 so they map 1:1 to the phone.
-struct StormTokens {
+struct StormTokens: Equatable {
     var primary: Color
     var onPrimary: Color
     var primaryContainer: Color

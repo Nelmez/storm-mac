@@ -24,8 +24,6 @@ final class AppStore: ObservableObject {
     @Published var searchOpen = false
     /// A new task being written (opened by the desktop widget's "New task").
     @Published var newTask: TaskItem?
-    /// Which sidebar page is showing (Today's "Calendar" / "All tasks" links switch it).
-    @Published var section: SidebarItem? = .today
 
     @Published var serverURL: String = UserDefaults.standard.string(forKey: "serverURL") ?? "http://127.0.0.1:8090" {
         didSet { UserDefaults.standard.set(serverURL, forKey: "serverURL") }
@@ -74,19 +72,49 @@ final class AppStore: ObservableObject {
         reminders.reschedule(events: events, tasks: tasks)
     }
 
+    /// Re-reads everything from the local database. Only values that really changed are published, so
+    /// a sync that brings nothing new doesn't redraw every screen (that made the app feel slow).
     func reload() {
-        projects = db.load(Project.self).filter { $0.deleted == nil }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        folders = db.load(Folder.self).filter { $0.deleted == nil }
-        tasks = db.load(TaskItem.self).filter { $0.deleted == nil }
-        events = db.load(CalendarEvent.self).filter { $0.deleted == nil }
-        files = db.load(FileItem.self).filter { $0.deleted == nil }
-        subjects = db.load(Subject.self).filter { $0.deleted == nil }
+        let newProjects = db.load(Project.self).filter { $0.deleted == nil }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let newFolders = db.load(Folder.self).filter { $0.deleted == nil }
+        let newTasks = db.load(TaskItem.self).filter { $0.deleted == nil }
+        let newEvents = db.load(CalendarEvent.self).filter { $0.deleted == nil }
+        let newFiles = db.load(FileItem.self).filter { $0.deleted == nil }
+        let newSubjects = db.load(Subject.self).filter { $0.deleted == nil }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        lessons = db.load(Lesson.self).filter { $0.deleted == nil && $0.isValid }
-        pendingUploadIDs = db.pendingFileIDs()
-        pendingChanges = db.pendingCount
-        reminders.reschedule(events: events, tasks: tasks)
-        extras.filesChanged()
+        let newLessons = db.load(Lesson.self).filter { $0.deleted == nil && $0.isValid }
+        let newPendingUploads = db.pendingFileIDs()
+        let newPending = db.pendingCount
+
+        let remindersChanged = newTasks != tasks || newEvents != events || !remindersPlanned
+        let filesChanged = newFiles != files || !remindersPlanned
+        if newProjects != projects {
+            projects = newProjects
+            projectByID = Dictionary(newProjects.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        }
+        if newFolders != folders { folders = newFolders }
+        if newTasks != tasks { tasks = newTasks }
+        if newEvents != events { events = newEvents }
+        if newFiles != files { files = newFiles }
+        if newSubjects != subjects {
+            subjects = newSubjects
+            subjectByID = Dictionary(newSubjects.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        }
+        if newLessons != lessons { lessons = newLessons }
+        if newPendingUploads != pendingUploadIDs { pendingUploadIDs = newPendingUploads }
+        if newPending != pendingChanges { pendingChanges = newPending }
+        if remindersChanged { reminders.reschedule(events: events, tasks: tasks) }
+        if filesChanged { extras.filesChanged() }
+        remindersPlanned = true
+    }
+
+    private var remindersPlanned = false
+    private(set) var projectByID: [String: Project] = [:]
+    private(set) var subjectByID: [String: Subject] = [:]
+
+    /// Sets the sync state only when it differs, so the screens aren't redrawn for nothing.
+    func setSync(_ state: SyncState) {
+        if syncState != state { syncState = state }
     }
 
     // MARK: Account
@@ -108,7 +136,7 @@ final class AppStore: ObservableObject {
     func signOut() {
         TokenStore.set(nil)
         sync.stop()
-        syncState = .needsSignIn("Signed out. Your data stays on this Mac.")
+        setSync(.needsSignIn("Signed out. Your data stays on this Mac."))
         objectWillChange.send()
     }
 
@@ -167,7 +195,7 @@ final class AppStore: ObservableObject {
 
     func subject(_ id: String?) -> Subject? {
         guard let id else { return nil }
-        return subjects.first { $0.id == id }
+        return subjectByID[id]
     }
 
     /// Deleting a subject deletes its lessons; its homework stays as ordinary tasks.
@@ -197,7 +225,7 @@ final class AppStore: ObservableObject {
 
     func project(_ id: String?) -> Project? {
         guard let id else { return nil }
-        return projects.first { $0.id == id }
+        return projectByID[id]
     }
 
     // MARK: Drive
