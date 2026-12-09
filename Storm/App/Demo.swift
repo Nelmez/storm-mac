@@ -81,7 +81,7 @@ enum Demo {
 /// Walks the screens and themes and saves window snapshots (build server only).
 @MainActor
 enum ScreenshotRunner {
-    static func run(store: AppStore) async {
+    static func run(store: AppStore, nav: Navigator) async {
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("StormShots", isDirectory: true)
         try? FileManager.default.removeItem(at: out)
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
@@ -110,7 +110,7 @@ enum ScreenshotRunner {
             d.set(look.black, forKey: ThemeKeys.pureBlack)
             StormThemed.applyAppearance(look.mode.rawValue)
             for (name, item) in screens where look.all || item == .today {
-                store.section = item
+                nav.section = item
                 try? await Task.sleep(for: .seconds(1.2))
                 await save(window, to: out.appendingPathComponent("\(look.name)-\(name).png"))
             }

@@ -5,6 +5,7 @@ struct StormApp: App {
     @StateObject private var store = AppStore()
     @StateObject private var updater = Updater()
     @StateObject private var weather = WeatherStore()
+    @StateObject private var nav = Navigator()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -13,13 +14,14 @@ struct StormApp: App {
                 .environmentObject(store)
                 .environmentObject(updater)
                 .environmentObject(weather)
+                .environmentObject(nav)
                 .frame(minWidth: 960, minHeight: 620)
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .stormThemed()
                 .onAppear {
                     if Demo.isOn {
                         weather.start()
-                        if Demo.takeShots { Task { await ScreenshotRunner.run(store: store) } }
+                        if Demo.takeShots { Task { await ScreenshotRunner.run(store: store, nav: nav) } }
                         return
                     }
                     store.reminders.requestPermission()
