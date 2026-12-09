@@ -2,6 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- storm:// links from the desktop widgets (new task, search, today). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.storm.mac</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>storm</string>
+			</array>
+		</dict>
+	</array>
 	<!-- Storm talks to your own PocketBase over plain http on 127.0.0.1 or your
 	     Tailscale address (Tailscale already encrypts the traffic). -->
 	<key>NSAppTransportSecurity</key>

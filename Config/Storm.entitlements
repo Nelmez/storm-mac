@@ -21,9 +21,11 @@
 	<array>
 		<string>/Applications/</string>
 	</array>
+	<!-- ~/Applications for the updater, and the folder the desktop widgets read (Shared/WidgetSnapshot.swift). -->
 	<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
 	<array>
 		<string>/Applications/</string>
+		<string>/Library/Application Support/Storm Shared/</string>
 	</array>
 </dict>
 </plist>

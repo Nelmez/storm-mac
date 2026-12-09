@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TodayView: View {
     @EnvironmentObject var store: AppStore
+    @EnvironmentObject var weather: WeatherStore
     @State private var editingEvent: CalendarEvent?
     @State private var newTitle = ""
 
@@ -15,6 +16,9 @@ struct TodayView: View {
 
         let lessons = Timetable.lessons(store.lessons, on: start)
         List {
+            if weather.enabled && weather.forecast?.now() != nil {
+                Section("Weather") { WeatherCard() }
+            }
             if !lessons.isEmpty {
                 Section("Lessons") {
                     ForEach(lessons) { LessonRow(lesson: $0, date: start) }
@@ -47,6 +51,7 @@ struct TodayView: View {
 
 struct EventRow: View {
     @EnvironmentObject var store: AppStore
+    @EnvironmentObject var weather: WeatherStore
     let occurrence: Occurrence
 
     var body: some View {
@@ -62,12 +67,16 @@ struct EventRow: View {
             Spacer()
             if occurrence.event.isRecurring { Image(systemName: "repeat").foregroundStyle(.secondary).font(.caption) }
             if !occurrence.event.reminders.isEmpty { Image(systemName: "bell").foregroundStyle(.secondary).font(.caption) }
+            if occurrence.end > Date(), let w = weather.forEvent(start: occurrence.start, allDay: occurrence.event.allDay) {
+                WeatherTag(hour: w)
+            }
         }
     }
 }
 
 struct CalendarView: View {
     @EnvironmentObject var store: AppStore
+    @EnvironmentObject var weather: WeatherStore
     @State private var month = Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: Date()))!
     @State private var selectedDay = Calendar.current.startOfDay(for: Date())
     @State private var editingEvent: CalendarEvent?
@@ -120,6 +129,14 @@ struct CalendarView: View {
             VStack(alignment: .leading) {
                 HStack {
                     Text(Fmt.day(selectedDay)).font(.headline)
+                    if let d = weather.forecast?.day(selectedDay) {
+                        HStack(spacing: 3) {
+                            WeatherSymbol(kind: d.kind, isDay: true)
+                            Text("\(celsius(d.maxC)) / \(celsius(d.minC))").monospacedDigit()
+                        }
+                        .font(.callout).foregroundStyle(.secondary)
+                        .help(d.kind.label)
+                    }
                     Spacer()
                     Button { newEvent(on: selectedDay) } label: { Label("New event", systemImage: "plus") }
                 }
