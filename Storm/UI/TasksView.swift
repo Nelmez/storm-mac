@@ -87,6 +87,19 @@ struct TaskRow: View {
                 if !task.notes.isEmpty { Text(task.notes).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer()
+            if !task.subtasks.isEmpty {
+                Label("\(task.subtasksDone)/\(task.subtasks.count)", systemImage: "checklist")
+                    .font(.caption)
+                    .foregroundStyle(task.subtasksDone == task.subtasks.count ? Color.green : Color.secondary)
+                    .help("Steps done")
+            }
+            if let s = store.subject(task.subject) {
+                Text(s.name)
+                    .font(.caption)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Color(hex: s.color).opacity(0.2), in: Capsule())
+                    .help("Homework")
+            }
             ProjectDot(project: store.project(task.project))
             if let due = task.due {
                 Text(Fmt.day(due))
@@ -121,10 +134,21 @@ struct TaskEditor: View {
                 ForEach(Priority.allCases) { Text($0.label).tag($0) }
             }
             ProjectPicker(selection: $task.project)
+            if !store.subjects.isEmpty || task.subject != nil {
+                Picker("Homework for", selection: $task.subject) {
+                    Text("None").tag(String?.none)
+                    ForEach(store.subjects) { s in
+                        Label(s.name, systemImage: "circle.fill").tag(String?.some(s.id))
+                    }
+                }
+            }
             Toggle("Completed", isOn: $task.completed)
+            Section(task.subtasks.isEmpty ? "Steps" : "Steps · \(task.subtasksDone)/\(task.subtasks.count)") {
+                SubtaskList(items: $task.subtasks)
+            }
         }
         .formStyle(.grouped)
-        .frame(width: 420)
+        .frame(width: 440)
         .onAppear {
             hasDue = task.due != nil
             due = task.due ?? Date()
@@ -143,6 +167,43 @@ struct TaskEditor: View {
                 }
                 .disabled(task.title.trimmingCharacters(in: .whitespaces).isEmpty)
             }
+        }
+    }
+}
+
+/// Checklist editor inside a task: tick, rename in place, remove, add with Return.
+struct SubtaskList: View {
+    @Binding var items: [Subtask]
+    @State private var draft = ""
+
+    var body: some View {
+        ForEach($items) { $item in
+            HStack(spacing: 8) {
+                Button { item.done.toggle() } label: {
+                    Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(item.done ? Color.green : Color.secondary)
+                }
+                .buttonStyle(.plain)
+                TextField("Step", text: $item.title)
+                    .textFieldStyle(.plain)
+                    .strikethrough(item.done)
+                    .foregroundStyle(item.done ? .secondary : .primary)
+                Button { items.removeAll { $0.id == item.id } } label: { Image(systemName: "xmark.circle") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Remove step")
+            }
+        }
+        .onMove { items.move(fromOffsets: $0, toOffset: $1) }
+        HStack(spacing: 8) {
+            Image(systemName: "plus.circle").foregroundStyle(.secondary)
+            TextField("Add a step and press Return", text: $draft)
+                .textFieldStyle(.plain)
+                .onSubmit {
+                    let t = draft.trimmingCharacters(in: .whitespaces)
+                    if !t.isEmpty { items.append(Subtask(title: t)) }
+                    draft = ""
+                }
         }
     }
 }

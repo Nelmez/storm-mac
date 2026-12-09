@@ -36,7 +36,9 @@ enum SyncState: Equatable {
 /// Conflicts: last write wins, by the order writes reach the server.
 @MainActor
 final class SyncEngine {
-    static let collections = ["projects", "folders", "tasks", "events", "files"]
+    static let collections = ["projects", "folders", "subjects", "lessons", "tasks", "events", "files"]
+    /// Added by server migration 1765300000_storm_timetable.js. Until the server has them, their changes wait in the outbox.
+    static let optionalCollections: Set<String> = ["subjects", "lessons"]
     private static let pageSize = 500
     private static let maxAttempts = 5
 
@@ -129,7 +131,7 @@ final class SyncEngine {
                 if missing.isEmpty {
                     store.syncState = .idle
                 } else {
-                    store.syncState = .error("The server is missing Storm's schema for: \(missing.joined(separator: ", ")). Copy server/pb_migrations into PocketBase and restart it.")
+                    store.syncState = .error("The server is missing Storm's schema for: \(missing.joined(separator: ", ")). Copy server/pb_migrations into ~/StormServer/pb_migrations and restart PocketBase. Changes are kept on this Mac until then.")
                 }
             } catch let e as PBError where e.isAuth {
                 TokenStore.set(nil)
@@ -180,6 +182,8 @@ final class SyncEngine {
                 if !store.db.hasPending(entry.collection, entry.recordID) {
                     try store.db.putServerRecord(entry.collection, result)
                 }
+            } catch let e as PBError where e.isNotFound && Self.optionalCollections.contains(entry.collection) {
+                continue // collection not on the server yet: keep the change queued
             } catch let e as PBError where e.isPermanent {
                 if entry.attempts + 1 >= Self.maxAttempts {
                     try store.db.removeOutbox(entry.seq)
