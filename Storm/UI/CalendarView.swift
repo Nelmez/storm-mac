@@ -13,7 +13,13 @@ struct TodayView: View {
         let due = store.tasks.filter { !$0.completed && ($0.due ?? .distantFuture) < end }
             .sorted { ($0.due ?? .distantPast) < ($1.due ?? .distantPast) }
 
+        let lessons = Timetable.lessons(store.lessons, on: start)
         List {
+            if !lessons.isEmpty {
+                Section("Lessons") {
+                    ForEach(lessons) { LessonRow(lesson: $0, date: start) }
+                }
+            }
             Section("Schedule") {
                 if todays.isEmpty { Text("No events today").foregroundStyle(.secondary) }
                 ForEach(todays) { occ in
