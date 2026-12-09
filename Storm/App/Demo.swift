@@ -119,11 +119,17 @@ enum ScreenshotRunner {
         d.set("appearance", forKey: "settings.tab")
         d.set(StormPalette.indigo.rawValue, forKey: ThemeKeys.palette)
         d.set(false, forKey: ThemeKeys.pureBlack)
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        // Same as choosing Storm > Settings… in the menu.
+        if let item = NSApp.mainMenu?.items.first?.submenu?.items.first(where: { $0.keyEquivalent == "," }), let action = item.action {
+            NSApp.sendAction(action, to: item.target, from: item)
+        } else {
+            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        }
         for mode in [AppearanceMode.light, .dark] {
             d.set(mode.rawValue, forKey: ThemeKeys.mode)
             StormThemed.applyAppearance(mode.rawValue)
             try? await Task.sleep(for: .seconds(1.5))
+            print("StormShots: windows \(NSApp.windows.map { "\($0.title) \(Int($0.frame.width)) \($0.isVisible)" })")
             if let w = NSApp.windows.first(where: { $0.isVisible && $0 !== window && $0.frame.width > 300 }) {
                 save(w, to: out.appendingPathComponent("settings-appearance-\(mode.rawValue).png"))
             }

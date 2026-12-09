@@ -3,6 +3,9 @@ name: Build check
 # Compiles the Mac app on every branch push and pull request, so a change is known to build before
 # it is released. Publishing is release.yml's job; this only builds.
 
+permissions:
+  contents: write
+
 on:
   push:
     branches-ignore: [main]
@@ -31,8 +34,14 @@ jobs:
           mkdir -p shots
           if [ -n "$DIR" ] && [ -d "$DIR" ]; then cp "$DIR"/*.png shots/ || true; fi
           ls -la shots
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screenshots
-          path: shots/
-          if-no-files-found: warn
+      - name: Publish screenshots to the mac-screenshots branch
+        if: github.event_name == 'push'
+        run: |
+          cd shots
+          [ -n "$(ls *.png 2>/dev/null)" ] || exit 0
+          git init -q -b mac-screenshots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add *.png
+          git commit -qm "Screenshots for ${GITHUB_SHA::7} (${GITHUB_REF_NAME})"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" mac-screenshots
