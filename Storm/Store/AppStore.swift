@@ -49,7 +49,18 @@ final class AppStore: ObservableObject {
         } catch {
             fatalError("Storm could not open its local database: \(error)")
         }
+        reminders.onTaskDone = { [weak self] id in
+            Task { @MainActor in
+                guard let self, let task = self.tasks.first(where: { $0.id == id }), !task.completed else { return }
+                self.toggle(task)
+            }
+        }
         reload()
+    }
+
+    /// After a change in Settings > Reminders.
+    func rescheduleReminders() {
+        reminders.reschedule(events: events, tasks: tasks)
     }
 
     func reload() {
@@ -60,7 +71,7 @@ final class AppStore: ObservableObject {
         files = db.load(FileItem.self).filter { $0.deleted == nil }
         pendingUploadIDs = db.pendingFileIDs()
         pendingChanges = db.pendingCount
-        reminders.reschedule(events: events)
+        reminders.reschedule(events: events, tasks: tasks)
     }
 
     // MARK: Account

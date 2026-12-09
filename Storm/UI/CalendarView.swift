@@ -214,7 +214,7 @@ struct EventEditor: View {
             }
             Picker("Reminder", selection: $reminder) {
                 ForEach(Self.reminderChoices, id: \.self) { m in
-                    Text(m < 0 ? "None" : m == 0 ? "At start" : "\(ReminderScheduler.describe(m)) before").tag(m)
+                    Text(m < 0 ? "Default" : m == 0 ? "At start" : "\(ReminderScheduler.describe(m)) before").tag(m)
                 }
             }
             ProjectPicker(selection: $event.project)

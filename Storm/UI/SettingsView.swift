@@ -9,6 +9,9 @@ struct SettingsView: View {
     @State private var email = ""
     @State private var testResult: String?
     @State private var busy = false
+    @AppStorage(ReminderPrefs.enabledKey) private var remindersOn = true
+    @AppStorage(ReminderPrefs.eventMinutesKey) private var eventMinutes = 10
+    @AppStorage(ReminderPrefs.dailyMinuteKey) private var dailyMinute = 8 * 60
 
     var body: some View {
         Form {
@@ -58,6 +61,28 @@ struct SettingsView: View {
                         .help("Keeps your unsent changes")
                 }
             }
+
+            Section("Reminders") {
+                Toggle("Reminders on this Mac", isOn: $remindersOn)
+                if remindersOn {
+                    Picker("Before events", selection: $eventMinutes) {
+                        Text("Off").tag(-1)
+                        ForEach([5, 10, 15, 30, 60], id: \.self) { Text("\(ReminderPlanner.describe($0)) before").tag($0) }
+                    }
+                    Picker("Tasks due today and all-day events", selection: $dailyMinute) {
+                        Text("Off").tag(-1)
+                        ForEach([7, 8, 9, 12, 18], id: \.self) { h in Text(String(format: "%02d:00", h)).tag(h * 60) }
+                    }
+                    Text("Events with their own reminder use that instead. Reminders are scheduled on this Mac, so they show even when the server is off. Your phone has its own setting.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("Notification settings…") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+                    }
+                }
+            }
+            .onChange(of: remindersOn) { store.rescheduleReminders() }
+            .onChange(of: eventMinutes) { store.rescheduleReminders() }
+            .onChange(of: dailyMinute) { store.rescheduleReminders() }
 
             Section("Updates") {
                 LabeledContent("Version", value: "\(Updater.currentVersion) (\(Updater.currentBuild))")
