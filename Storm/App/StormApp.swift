@@ -4,6 +4,7 @@ import SwiftUI
 struct StormApp: App {
     @StateObject private var store = AppStore()
     @StateObject private var updater = Updater()
+    @StateObject private var weather = WeatherStore()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -11,15 +12,18 @@ struct StormApp: App {
             RootView()
                 .environmentObject(store)
                 .environmentObject(updater)
+                .environmentObject(weather)
                 .frame(minWidth: 960, minHeight: 620)
                 .onAppear {
                     store.reminders.requestPermission()
                     updater.start()
+                    weather.start()
                     if store.isSignedIn { store.sync.start() }
                 }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, store.isSignedIn { Task { await store.sync.syncNow() } }
+            if phase == .active { Task { await weather.refresh() } }
         }
         .commands {
             CommandGroup(after: .appInfo) {
@@ -29,14 +33,20 @@ struct StormApp: App {
                 Button("Sync Now") { Task { await store.sync.syncNow() } }
                     .keyboardShortcut("r", modifiers: [.command])
             }
+            CommandGroup(after: .textEditing) {
+                Button("Search Storm…") { store.searchOpen = true }
+                    .keyboardShortcut("k", modifiers: [.command])
+                Button("Find…") { store.searchOpen = true }
+                    .keyboardShortcut("f", modifiers: [.command])
+            }
         }
 
         Settings {
-            SettingsView().environmentObject(store).environmentObject(updater)
+            SettingsView().environmentObject(store).environmentObject(updater).environmentObject(weather)
         }
 
         MenuBarExtra("Storm", systemImage: "cloud.bolt") {
-            QuickAddView().environmentObject(store)
+            QuickAddView().environmentObject(store).environmentObject(weather)
         }
         .menuBarExtraStyle(.window)
     }

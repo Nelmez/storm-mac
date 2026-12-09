@@ -84,6 +84,8 @@ struct SettingsView: View {
             .onChange(of: eventMinutes) { store.rescheduleReminders() }
             .onChange(of: dailyMinute) { store.rescheduleReminders() }
 
+            WeatherSettingsSection()
+
             Section("Updates") {
                 LabeledContent("Version", value: "\(Updater.currentVersion) (\(Updater.currentBuild))")
                 Toggle("Check for updates automatically", isOn: $updater.autoCheck)
@@ -132,38 +134,92 @@ struct SettingsView: View {
     }
 }
 
-/// Menu bar quick add: type a task, press Return.
+/// Menu bar: today's agenda with the weather, a quick-add field and search. The Mac's counterpart of the
+/// Android home screen widgets (agenda + quick add).
 struct QuickAddView: View {
     @EnvironmentObject var store: AppStore
+    @EnvironmentObject var weather: WeatherStore
     @State private var title = ""
     @State private var dueToday = true
     @FocusState private var focused: Bool
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        let cal = Calendar.current
+        let now = Date()
+        let startOfDay = cal.startOfDay(for: now)
+        let endOfDay = cal.date(byAdding: .day, value: 1, to: startOfDay)!
+        let events = Recurrence.expand(store.events, from: startOfDay, to: endOfDay.addingTimeInterval(-1))
+            .filter { $0.event.allDay || $0.end > now }
+            .sorted { ($0.event.allDay ? 0 : 1, $0.start) < ($1.event.allDay ? 0 : 1, $1.start) }
+        let tasks = store.tasks.filter { !$0.completed && ($0.due.map { $0 < endOfDay } ?? false) }
+            .sorted { ($0.due ?? .distantPast) < ($1.due ?? .distantPast) }
+
         VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(now.formatted(.dateTime.weekday(.wide))).font(.caption).foregroundStyle(.secondary).textCase(.uppercase)
+                    Text(now.formatted(.dateTime.day().month(.wide))).font(.title3.weight(.semibold))
+                }
+                Spacer()
+                if weather.enabled, let w = weather.forecast?.now() {
+                    HStack(spacing: 4) {
+                        WeatherSymbol(kind: w.kind, isDay: w.isDay)
+                        Text(celsius(w.tempC)).monospacedDigit()
+                    }
+                    .font(.title3)
+                    .help("\(w.kind.label) in \(weather.place.name)")
+                }
+            }
             TextField("New task", text: $title)
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
                 .onSubmit(add)
-            Toggle("Due today", isOn: $dueToday)
+            Toggle("Due today", isOn: $dueToday).font(.caption)
             Divider()
-            let today = store.tasks.filter { !$0.completed && ($0.due.map(Calendar.current.isDateInToday) ?? false) }
-            Text(today.isEmpty ? "Nothing due today" : "Due today").font(.caption).foregroundStyle(.secondary)
-            ForEach(today.prefix(6)) { task in
-                Button { store.toggle(task) } label: { Label(task.title, systemImage: "circle") }
-                    .buttonStyle(.plain)
+            if events.isEmpty && tasks.isEmpty {
+                Text("Nothing left today").foregroundStyle(.secondary)
+            }
+            ForEach(events.prefix(5)) { occ in
+                HStack(spacing: 8) {
+                    RoundedRectangle(cornerRadius: 2).fill(Color(hex: store.project(occ.event.project)?.color ?? "#3b82f6")).frame(width: 3, height: 26)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(occ.event.title).lineLimit(1)
+                        Text(occ.event.allDay ? "All day" : (occ.start <= now ? "Now · until \(Fmt.time(occ.end))" : "\(Fmt.time(occ.start)) – \(Fmt.time(occ.end))"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if let w = weather.forEvent(start: occ.start, allDay: occ.event.allDay), !occ.event.allDay { WeatherTag(hour: w) }
+                }
+            }
+            ForEach(tasks.prefix(6)) { task in
+                Button { store.toggle(task) } label: {
+                    HStack {
+                        Image(systemName: "circle")
+                        Text(task.title).lineLimit(1)
+                        Spacer()
+                        if let due = task.due, due < startOfDay { Text("Overdue").font(.caption).foregroundStyle(.red) }
+                    }
+                }
+                .buttonStyle(.plain)
             }
             Divider()
             HStack {
                 SyncStatusView()
                 Spacer()
-                Button("Open Storm") { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
+                Button { openMain(); store.searchOpen = true } label: { Image(systemName: "magnifyingglass") }
+                    .help("Search Storm (⌘K)")
+                Button("Open Storm") { openMain() }
             }
         }
         .padding(12)
-        .frame(width: 300)
+        .frame(width: 320)
         .onAppear { focused = true }
+    }
+
+    private func openMain() {
+        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     private func add() {

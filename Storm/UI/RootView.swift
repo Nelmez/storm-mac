@@ -53,12 +53,17 @@ struct RootView: View {
                 detail
                     .toolbar {
                         ToolbarItem {
+                            Button { store.searchOpen = true } label: { Label("Search", systemImage: "magnifyingglass") }
+                                .help("Search tasks, events and files (⌘K)")
+                        }
+                        ToolbarItem {
                             Button { Task { await store.sync.syncNow() } } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
                                 .help("Sync now (⌘R)")
                         }
                     }
             }
             .sheet(item: $editingProject) { p in ProjectEditor(project: p) }
+            .sheet(isPresented: $store.searchOpen) { SearchPalette() }
             .overlay(alignment: .bottom) { banner }
             .alert("Updates", isPresented: Binding(get: { updater.notice != nil }, set: { if !$0 { updater.notice = nil } })) {
                 Button("OK") { updater.notice = nil }
