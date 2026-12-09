@@ -230,6 +230,15 @@ struct FileItem: SyncModel {
     /// The stored filename on the server. Empty until the upload has gone through.
     var file: String = ""
     var deleted: Date?
+    // Drive extras (server migration 1765300000_storm_drive_extras.js). Read-only here: renames and moves
+    // never send them, so they survive edits. Empty/nil on a server without the migration.
+    var size: Int64?
+    var sha256: String = ""
+    /// When a backed-up photo was taken, or a backed-up Mac file last changed.
+    var takenAt: Date?
+    /// Device that backed it up ("Galaxy S25", "MacBook Pro"); empty for normal uploads.
+    var source: String = ""
+    var created: Date?
 
     init(id: String = StormID.make(), name: String, folderPath: String) {
         self.id = id; self.name = name; self.folderPath = folderPath
@@ -238,10 +247,23 @@ struct FileItem: SyncModel {
     init(json j: [String: Any]) {
         id = J.str(j, "id"); name = J.str(j, "name"); folderPath = J.optStr(j, "folderPath") ?? "/"
         file = J.str(j, "file"); deleted = J.date(j, "deleted")
+        size = (j["size"] as? NSNumber)?.int64Value
+        sha256 = J.str(j, "sha256"); takenAt = J.date(j, "takenAt"); source = J.str(j, "source"); created = J.date(j, "created")
     }
+
+    var ext: String { (name as NSString).pathExtension.lowercased() }
+    var isImage: Bool { DriveKinds.image.contains(ext) }
+    var isVideo: Bool { DriveKinds.video.contains(ext) }
 
     /// The file itself goes as a multipart part, never in this dictionary.
     var fields: [String: Any] { ["name": name, "folderPath": folderPath, "deleted": PBDate.format(deleted)] }
 
     var isUploaded: Bool { !file.isEmpty }
+}
+
+enum DriveKinds {
+    static let image: Set<String> = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "dng"]
+    static let video: Set<String> = ["mp4", "mov", "m4v", "3gp", "webm", "mkv"]
+    /// What PocketBase can make thumbnails of (`?thumb=320x320`).
+    static let thumbable: Set<String> = ["jpg", "jpeg", "png", "gif", "webp"]
 }

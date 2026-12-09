@@ -8,6 +8,9 @@
 	<true/>
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
+	<!-- Folder backup: remembers the folders you picked across restarts (security-scoped bookmarks). -->
+	<key>com.apple.security.files.bookmarks.app-scope</key>
+	<true/>
 	<!-- Auto-update: the fallback route puts the new app in Downloads. -->
 	<key>com.apple.security.files.downloads.read-write</key>
 	<true/>
