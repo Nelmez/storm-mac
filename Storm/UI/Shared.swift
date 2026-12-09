@@ -18,15 +18,16 @@ extension Color {
 /// Toolbar chip that shows sync state and pending changes.
 struct SyncStatusView: View {
     @EnvironmentObject var store: AppStore
+    @Environment(\.storm) var t
 
     var body: some View {
         HStack(spacing: 6) {
             switch store.syncState {
             case .syncing: ProgressView().controlSize(.small)
-            case .idle: Image(systemName: "checkmark.icloud").foregroundStyle(.green)
+            case .idle: Image(systemName: "checkmark.icloud").foregroundStyle(t.mint)
             case .offline: Image(systemName: "icloud.slash").foregroundStyle(.secondary)
-            case .needsSignIn: Image(systemName: "person.crop.circle.badge.exclamationmark").foregroundStyle(.orange)
-            case .error: Image(systemName: "exclamationmark.icloud").foregroundStyle(.orange)
+            case .needsSignIn: Image(systemName: "person.crop.circle.badge.exclamationmark").foregroundStyle(t.amber)
+            case .error: Image(systemName: "exclamationmark.icloud").foregroundStyle(t.amber)
             }
             Text(store.pendingChanges > 0 ? "\(store.syncState.label) · \(store.pendingChanges) waiting" : store.syncState.label)
                 .font(.caption)
@@ -47,6 +48,13 @@ enum Fmt {
     }
 
     static func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
+
+    /// "45 min", "1 h", "1 h 30 min".
+    static func duration(_ seconds: TimeInterval) -> String {
+        let m = Int((seconds / 60).rounded())
+        if m < 60 { return "\(m) min" }
+        return m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min"
+    }
 
     static func bytes(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
 }
@@ -107,6 +115,6 @@ struct UpdateBanner: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }

@@ -13,7 +13,23 @@ struct SettingsView: View {
     @AppStorage(ReminderPrefs.eventMinutesKey) private var eventMinutes = 10
     @AppStorage(ReminderPrefs.dailyMinuteKey) private var dailyMinute = 8 * 60
 
+    @AppStorage("settings.tab") private var tab = "general"
+
     var body: some View {
+        TabView(selection: $tab) {
+            general.tabItem { Label("General", systemImage: "gearshape") }.tag("general")
+            AppearanceSettings().tabItem { Label("Appearance", systemImage: "paintpalette") }.tag("appearance")
+            reminders.tabItem { Label("Reminders", systemImage: "bell") }.tag("reminders")
+            Form { WeatherSettingsSection() }.formStyle(.grouped)
+                .tabItem { Label("Weather", systemImage: "cloud.sun") }.tag("weather")
+            updates.tabItem { Label("Updates", systemImage: "arrow.down.circle") }.tag("updates")
+        }
+        .frame(width: 500)
+        .frame(minHeight: 420)
+        .onAppear { email = store.accountEmail }
+    }
+
+    private var general: some View {
         Form {
             Section("Server") {
                 TextField("Address", text: $store.serverURL, prompt: Text("http://127.0.0.1:8090"))
@@ -62,6 +78,12 @@ struct SettingsView: View {
                 }
             }
 
+        }
+        .formStyle(.grouped)
+    }
+
+    private var reminders: some View {
+        Form {
             Section("Reminders") {
                 Toggle("Reminders on this Mac", isOn: $remindersOn)
                 if remindersOn {
@@ -84,8 +106,12 @@ struct SettingsView: View {
             .onChange(of: eventMinutes) { store.rescheduleReminders() }
             .onChange(of: dailyMinute) { store.rescheduleReminders() }
 
-            WeatherSettingsSection()
+        }
+        .formStyle(.grouped)
+    }
 
+    private var updates: some View {
+        Form {
             Section("Updates") {
                 LabeledContent("Version", value: "\(Updater.currentVersion) (\(Updater.currentBuild))")
                 Toggle("Check for updates automatically", isOn: $updater.autoCheck)
@@ -116,8 +142,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 460)
-        .onAppear { email = store.accountEmail }
     }
 
     private var statusText: String {
@@ -134,10 +158,90 @@ struct SettingsView: View {
     }
 }
 
+/// Settings > Appearance: light/dark, colour theme and pure black. Same choices as the phone.
+struct AppearanceSettings: View {
+    @AppStorage(ThemeKeys.palette) private var palette = StormPalette.indigo.rawValue
+    @AppStorage(ThemeKeys.mode) private var mode = AppearanceMode.system.rawValue
+    @AppStorage(ThemeKeys.pureBlack) private var pureBlack = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.storm) var t
+
+    var body: some View {
+        Form {
+            Section("Theme") {
+                Picker("Appearance", selection: $mode) {
+                    ForEach(AppearanceMode.allCases) { Text($0.label).tag($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+            }
+            Section("Colour") {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 14) {
+                    ForEach(StormPalette.allCases) { p in
+                        Swatch(palette: p, selected: palette == p.rawValue, dark: scheme == .dark) {
+                            withAnimation(Motion.standard) { palette = p.rawValue }
+                        }
+                    }
+                }
+                .padding(.vertical, 6)
+                Text("“Mac accent” uses the accent colour from System Settings › Appearance. The other themes match the ones on your phone.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("Pure black in dark mode", isOn: $pureBlack.animation(Motion.standard))
+            } footer: {
+                Text("Black backgrounds instead of dark grey.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct Swatch: View {
+    @Environment(\.storm) var t
+    let palette: StormPalette
+    let selected: Bool
+    let dark: Bool
+    let action: () -> Void
+    @State var hover = false
+
+    var body: some View {
+        let (top, bottom) = StormTokens.swatch(palette, dark: dark)
+        Button(action: action) {
+            VStack(spacing: 6) {
+                ZStack {
+                    if palette == .system {
+                        Circle().fill(Color.accentColor)
+                        Image(systemName: "macbook").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    } else {
+                        Circle().fill(bottom)
+                        Circle().trim(from: 0, to: 0.5).fill(top).rotationEffect(.degrees(180))
+                    }
+                    if selected {
+                        Circle().fill(.black.opacity(0.25)).frame(width: 22, height: 22)
+                        Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                    }
+                }
+                .frame(width: 40, height: 40)
+                .padding(3)
+                .overlay(Circle().strokeBorder(selected ? t.primary : .clear, lineWidth: 2))
+                .scaleEffect(hover && !selected ? 1.06 : 1)
+                Text(palette.label).font(.caption).foregroundStyle(selected ? .primary : .secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(Motion.quick) { hover = h } }
+        .animation(Motion.quick, value: selected)
+        .accessibilityLabel(palette.label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 /// Menu bar: today's agenda with the weather, a quick-add field and search. The Mac's counterpart of the
 /// Android home screen widgets (agenda + quick add).
 struct QuickAddView: View {
     @EnvironmentObject var store: AppStore
+    @Environment(\.storm) var t
     @EnvironmentObject var weather: WeatherStore
     @State private var title = ""
     @State private var dueToday = true
@@ -158,7 +262,7 @@ struct QuickAddView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(now.formatted(.dateTime.weekday(.wide))).font(.caption).foregroundStyle(.secondary).textCase(.uppercase)
+                    Text(now.formatted(.dateTime.weekday(.wide))).font(.caption.weight(.semibold)).foregroundStyle(t.primary).textCase(.uppercase)
                     Text(now.formatted(.dateTime.day().month(.wide))).font(.title3.weight(.semibold))
                 }
                 Spacer()
@@ -182,7 +286,7 @@ struct QuickAddView: View {
             }
             ForEach(events.prefix(5)) { occ in
                 HStack(spacing: 8) {
-                    RoundedRectangle(cornerRadius: 2).fill(Color(hex: store.project(occ.event.project)?.color ?? "#3b82f6")).frame(width: 3, height: 26)
+                    RoundedRectangle(cornerRadius: 2).fill(store.projectColor(occ.event.project, fallback: t.primary)).frame(width: 3, height: 26)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(occ.event.title).lineLimit(1)
                         Text(occ.event.allDay ? "All day" : (occ.start <= now ? "Now · until \(Fmt.time(occ.end))" : "\(Fmt.time(occ.start)) – \(Fmt.time(occ.end))"))
@@ -193,15 +297,12 @@ struct QuickAddView: View {
                 }
             }
             ForEach(tasks.prefix(6)) { task in
-                Button { store.toggle(task) } label: {
-                    HStack {
-                        Image(systemName: "circle")
-                        Text(task.title).lineLimit(1)
-                        Spacer()
-                        if let due = task.due, due < startOfDay { Text("Overdue").font(.caption).foregroundStyle(.red) }
-                    }
+                HStack(spacing: 8) {
+                    CheckCircle(done: task.completed, size: 16) { withAnimation(Motion.standard) { store.toggle(task) } }
+                    Text(task.title).lineLimit(1)
+                    Spacer()
+                    if let due = task.due, due < startOfDay { Text("Overdue").font(.caption.weight(.medium)).foregroundStyle(t.danger) }
                 }
-                .buttonStyle(.plain)
             }
             Divider()
             HStack {

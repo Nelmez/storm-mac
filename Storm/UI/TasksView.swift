@@ -3,9 +3,9 @@ import SwiftUI
 struct TasksView: View {
     @EnvironmentObject var store: AppStore
     let projectID: String?
-    @State private var newTitle = ""
     @State private var showCompleted = false
     @State private var editing: TaskItem?
+    @Environment(\.storm) var t
 
     init(projectID: String?) { self.projectID = projectID }
 
@@ -33,85 +33,97 @@ struct TasksView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Image(systemName: "plus.circle").foregroundStyle(.secondary)
-                TextField("Add a task and press Return", text: $newTitle)
-                    .textFieldStyle(.plain)
-                    .onSubmit {
-                        store.addTask(title: newTitle, project: projectID)
-                        newTitle = ""
-                    }
-            }
-            .padding(12)
-            Divider()
-            List {
-                ForEach(groups, id: \.0) { group in
-                    Section(group.0) {
-                        ForEach(group.1) { task in
-                            TaskRow(task: task).onTapGesture(count: 2) { editing = task }
-                                .contextMenu {
-                                    Button("Edit…") { editing = task }
-                                    Button("Delete", role: .destructive) { store.delete(task) }
-                                }
-                        }
-                    }
+        let groups = groups
+        StormPage {
+            if let p = store.project(projectID) {
+                HStack(spacing: 10) {
+                    Circle().fill(Color(hex: p.color)).frame(width: 12, height: 12)
+                    Text(p.name).font(.system(size: 28, weight: .semibold))
                 }
+                .padding(.bottom, 14)
+            } else {
+                Text("Tasks").font(.system(size: 28, weight: .semibold)).padding(.bottom, 14)
             }
-            .overlay {
-                if groups.isEmpty { ContentUnavailableView("Nothing to do", systemImage: "checkmark.circle", description: Text("Add a task above.")) }
+            QuickAddField(placeholder: "Add a task and press Return") { title in
+                store.addTask(title: title, project: projectID)
+            }
+            if groups.isEmpty {
+                ContentUnavailableView("Nothing to do", systemImage: "checkmark.circle", description: Text("Add a task above."))
+                    .padding(.top, 60)
+            }
+            ForEach(groups, id: \.0) { group in
+                SectionTitle(group.0, count: group.1.count, color: group.0 == "Overdue" ? t.danger : nil)
+                TaskCard(tasks: group.1) { editing = $0 }
             }
         }
+        .animation(Motion.standard, value: groups.map(\.0))
         .navigationTitle(store.project(projectID)?.name ?? "Tasks")
         .toolbar {
-            ToolbarItem { Toggle(isOn: $showCompleted) { Label("Show completed", systemImage: "checkmark.circle") } }
+            ToolbarItem {
+                Toggle(isOn: $showCompleted.animation(Motion.standard)) { Label("Show completed", systemImage: "checkmark.circle") }
+                    .help(showCompleted ? "Hide completed tasks" : "Show completed tasks")
+            }
         }
         .sheet(item: $editing) { TaskEditor(task: $0) }
     }
 }
 
+/// One task: tick, title, notes, then chips for date, priority, project, homework and steps.
 struct TaskRow: View {
     @EnvironmentObject var store: AppStore
+    @Environment(\.storm) var t
     let task: TaskItem
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button { store.toggle(task) } label: {
-                Image(systemName: task.completed ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(task.completed ? .green : priorityColor)
-                    .font(.title3)
+        let startOfToday = Calendar.current.startOfDay(for: Date())
+        let overdue = !task.completed && (task.due.map { $0 < startOfToday } ?? false)
+        HStack(alignment: .top, spacing: 12) {
+            CheckCircle(done: task.completed, ring: task.priority == .high && !task.completed ? t.amber : nil) {
+                withAnimation(Motion.standard) { store.toggle(task) }
             }
-            .buttonStyle(.plain)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(task.title).strikethrough(task.completed).foregroundStyle(task.completed ? .secondary : .primary)
-                if !task.notes.isEmpty { Text(task.notes).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(task.title)
+                    .strikethrough(task.completed, color: t.onSurfaceVariant)
+                    .foregroundStyle(task.completed ? t.onSurfaceVariant : .primary)
+                if !task.notes.isEmpty {
+                    Text(task.notes).font(.callout).foregroundStyle(t.onSurfaceVariant).lineLimit(1)
+                }
+                let s = store.subject(task.subject)
+                let p = store.project(task.project)
+                if task.due != nil || task.priority == .high || p != nil || s != nil || !task.subtasks.isEmpty {
+                    HStack(spacing: 6) {
+                        if let due = task.due {
+                            Chip(text: Fmt.day(due), systemImage: "calendar",
+                                 fg: overdue ? t.danger : nil, bg: overdue ? t.danger.opacity(0.12) : nil)
+                        }
+                        if task.priority == .high && !task.completed {
+                            Chip(text: "High", systemImage: "flag.fill", fg: t.amber, bg: t.amberContainer.opacity(0.6))
+                        }
+                        if !task.subtasks.isEmpty {
+                            let all = task.subtasksDone == task.subtasks.count
+                            Chip(text: "\(task.subtasksDone)/\(task.subtasks.count)", systemImage: "checklist",
+                                 fg: all ? t.mint : nil, bg: all ? t.mintContainer.opacity(0.5) : nil)
+                                .help("Steps done")
+                        }
+                        if let s {
+                            Chip(text: s.name, dot: Color(hex: s.color)).help("Homework")
+                        }
+                        if let p {
+                            HStack(spacing: 4) {
+                                Circle().fill(Color(hex: p.color)).frame(width: 6, height: 6)
+                                Text(p.name)
+                            }
+                            .font(.caption).foregroundStyle(t.onSurfaceVariant)
+                        }
+                    }
+                }
             }
-            Spacer()
-            if !task.subtasks.isEmpty {
-                Label("\(task.subtasksDone)/\(task.subtasks.count)", systemImage: "checklist")
-                    .font(.caption)
-                    .foregroundStyle(task.subtasksDone == task.subtasks.count ? Color.green : Color.secondary)
-                    .help("Steps done")
-            }
-            if let s = store.subject(task.subject) {
-                Text(s.name)
-                    .font(.caption)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(Color(hex: s.color).opacity(0.2), in: Capsule())
-                    .help("Homework")
-            }
-            ProjectDot(project: store.project(task.project))
-            if let due = task.due {
-                Text(Fmt.day(due))
-                    .font(.caption)
-                    .foregroundStyle(!task.completed && due < Calendar.current.startOfDay(for: Date()) ? Color.red : Color.secondary)
+            Spacer(minLength: 0)
+            if task.priority == .low && !task.completed {
+                Image(systemName: "arrow.down").font(.caption).foregroundStyle(t.onSurfaceVariant).help("Low priority")
             }
         }
-        .padding(.vertical, 2)
-    }
-
-    private var priorityColor: Color {
-        switch task.priority { case .high: return .red; case .medium: return .secondary; case .low: return .blue }
     }
 }
 
@@ -179,11 +191,7 @@ struct SubtaskList: View {
     var body: some View {
         ForEach($items) { $item in
             HStack(spacing: 8) {
-                Button { item.done.toggle() } label: {
-                    Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(item.done ? Color.green : Color.secondary)
-                }
-                .buttonStyle(.plain)
+                CheckCircle(done: item.done, size: 16) { withAnimation(Motion.quick) { item.done.toggle() } }
                 TextField("Step", text: $item.title)
                     .textFieldStyle(.plain)
                     .strikethrough(item.done)

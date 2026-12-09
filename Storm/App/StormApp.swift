@@ -15,7 +15,13 @@ struct StormApp: App {
                 .environmentObject(weather)
                 .frame(minWidth: 960, minHeight: 620)
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+                .stormThemed()
                 .onAppear {
+                    if Demo.isOn {
+                        weather.start()
+                        if Demo.takeShots { Task { await ScreenshotRunner.run(store: store) } }
+                        return
+                    }
                     store.reminders.requestPermission()
                     updater.start()
                     weather.start()
@@ -44,11 +50,11 @@ struct StormApp: App {
         }
 
         Settings {
-            SettingsView().environmentObject(store).environmentObject(updater).environmentObject(weather)
+            SettingsView().environmentObject(store).environmentObject(updater).environmentObject(weather).stormThemed()
         }
 
         MenuBarExtra("Storm", systemImage: "cloud.bolt") {
-            QuickAddView().environmentObject(store).environmentObject(weather)
+            QuickAddView().environmentObject(store).environmentObject(weather).stormThemed()
         }
         .menuBarExtraStyle(.window)
     }

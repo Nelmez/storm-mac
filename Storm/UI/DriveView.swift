@@ -70,6 +70,7 @@ struct DriveView: View {
                 return true
             }
         }
+        .stormListBackground()
         .navigationTitle("Drive")
         .toolbar {
             ToolbarItemGroup {
