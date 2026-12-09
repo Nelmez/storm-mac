@@ -86,6 +86,7 @@ enum ScreenshotRunner {
         try? FileManager.default.removeItem(at: out)
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         print("StormShots: \(out.path)")
+        fflush(stdout)
         let d = UserDefaults.standard
 
         try? await Task.sleep(for: .seconds(3))
@@ -111,7 +112,7 @@ enum ScreenshotRunner {
             for (name, item) in screens where look.all || item == .today {
                 store.section = item
                 try? await Task.sleep(for: .seconds(1.2))
-                save(window, to: out.appendingPathComponent("\(look.name)-\(name).png"))
+                await save(window, to: out.appendingPathComponent("\(look.name)-\(name).png"))
             }
         }
 
@@ -131,7 +132,7 @@ enum ScreenshotRunner {
             try? await Task.sleep(for: .seconds(1.5))
             print("StormShots: windows \(NSApp.windows.map { "\($0.title) \(Int($0.frame.width)) \($0.isVisible)" })")
             if let w = NSApp.windows.first(where: { $0.isVisible && $0 !== window && $0.frame.width > 300 }) {
-                save(w, to: out.appendingPathComponent("settings-appearance-\(mode.rawValue).png"))
+                await save(w, to: out.appendingPathComponent("settings-appearance-\(mode.rawValue).png"))
             }
         }
         print("StormShots: done")
@@ -142,12 +143,19 @@ enum ScreenshotRunner {
         NSApp.windows.filter { $0.isVisible && $0.canBecomeMain }.max { $0.frame.width < $1.frame.width }
     }
 
-    private static func save(_ window: NSWindow, to url: URL) {
-        // The frame view includes the title bar and toolbar.
+    /// Asks the build script to take the picture with `screencapture` (which renders the sidebar and
+    /// toolbar glass properly), and falls back to drawing the window ourselves after 8 seconds.
+    private static func save(_ window: NSWindow, to url: URL) async {
+        print("StormShots: capture \(window.windowNumber) \(url.path)")
+        fflush(stdout)
+        for _ in 0..<80 {
+            if FileManager.default.fileExists(atPath: url.path) { print("StormShots: saved \(url.lastPathComponent)"); return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
         guard let view = window.contentView?.superview ?? window.contentView,
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
-        print("StormShots: saved \(url.lastPathComponent)")
+        print("StormShots: saved \(url.lastPathComponent) (fallback)")
     }
 }

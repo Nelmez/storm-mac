@@ -27,8 +27,20 @@ jobs:
         run: |
           APP="build/Build/Products/Debug/Storm.app/Contents/MacOS/Storm"
           ( "$APP" -StormDemo -StormShots > shots.log 2>&1 & echo $! > app.pid )
-          for i in $(seq 1 120); do grep -q "StormShots: done" shots.log && break; sleep 1; done
-          cat shots.log | grep StormShots || true
+          # The app prints "StormShots: capture <window> <path>" and waits for the file to appear.
+          done_lines=0
+          for i in $(seq 1 600); do
+            n=$(grep -c "^StormShots: capture " shots.log || true)
+            if [ "$n" -gt "$done_lines" ]; then
+              grep "^StormShots: capture " shots.log | sed -n "$((done_lines + 1)),${n}p" | while read -r _ _ wid path; do
+                screencapture -x -o -l"$wid" "$path" || true
+              done
+              done_lines=$n
+            fi
+            grep -q "StormShots: done" shots.log && break
+            sleep 0.3
+          done
+          grep StormShots shots.log || true
           kill "$(cat app.pid)" 2>/dev/null || true
           DIR=$(grep -m1 "^StormShots: /" shots.log | sed 's/^StormShots: //')
           mkdir -p shots

@@ -201,7 +201,8 @@ struct SyncChip: View {
             case .offline: return ("Offline", t.onSurfaceVariant)
             case .idle:
                 if store.pendingChanges > 0 { return ("\(store.pendingChanges) waiting", t.amber) }
-                return (store.lastSync == nil && !store.isSignedIn ? "Not signed in" : "Synced", t.mint)
+                if !store.isSignedIn { return ("Not signed in", t.danger) }
+                return (store.lastSync == nil ? "Up to date" : "Synced", t.mint)
             }
         }()
         HStack(spacing: 6) {
@@ -234,7 +235,9 @@ struct NextUpCard: View {
                 Text(Fmt.time(occurrence.start))
                     .font(.callout.weight(.semibold)).monospacedDigit()
                     .foregroundStyle(t.primary)
-                    .frame(width: 58, height: 46)
+                    .lineLimit(1).fixedSize()
+                    .padding(.horizontal, 10)
+                    .frame(minWidth: 58, minHeight: 46)
                     .background(t.primaryContainer, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(eyebrow).font(.caption2.weight(.bold)).tracking(0.5).foregroundStyle(t.primary)
@@ -271,7 +274,9 @@ struct TimelineEventRow: View {
                 Text(Fmt.time(occurrence.start)).font(.callout.weight(.medium)).monospacedDigit()
                 Text(Fmt.time(occurrence.end)).font(.caption).monospacedDigit().foregroundStyle(t.onSurfaceVariant)
             }
-            .frame(width: 50, alignment: .leading)
+            .lineLimit(1)
+            .fixedSize()
+            .frame(minWidth: 50, alignment: .leading)
             .padding(.top, 10)
             EventCardRow(occurrence: occurrence, onOpen: onOpen)
         }
@@ -310,6 +315,7 @@ struct EventCardRow: View {
                         if !e.reminders.isEmpty { Image(systemName: "bell") }
                     }
                     .font(.caption).foregroundStyle(t.onSurfaceVariant)
+                    .lineLimit(1)
                 }
                 Spacer()
                 if !past, let w = weather.forEvent(start: occurrence.start, allDay: e.allDay) { WeatherTag(hour: w) }
