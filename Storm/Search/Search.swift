@@ -62,7 +62,7 @@ enum Search {
         guard !ws.isEmpty else { return Results() }
 
         let taskHits = tasks.compactMap { t in
-            score(ws, title: t.title, other: [t.notes, projectName(t.project) ?? ""]).map { TaskHit(task: t, score: $0) }
+            score(ws, title: t.title, other: [t.notes, projectName(t.project) ?? "", t.subtasks.map(\.title).joined(separator: "\n")]).map { TaskHit(task: t, score: $0) }
         }.sorted { a, b in
             if a.task.completed != b.task.completed { return !a.task.completed }
             if a.score != b.score { return a.score > b.score }
