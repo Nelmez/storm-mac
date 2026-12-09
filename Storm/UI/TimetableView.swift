@@ -8,6 +8,7 @@ struct TimetableView: View {
     @State private var editingSubject: Subject?
     @State private var homeworkFor: Lesson?
     @State private var editingTask: TaskItem?
+    @Environment(\.storm) var t
 
     var body: some View {
         let date = Timetable.nextDate(weekday: day)
@@ -15,30 +16,40 @@ struct TimetableView: View {
         let homework = store.tasks.filter { t in !t.completed && store.subject(t.subject) != nil }
             .sorted { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
 
-        VStack(spacing: 0) {
-            Picker("Day", selection: $day) {
-                ForEach(Timetable.schoolDays(store.lessons), id: \.self) { d in
-                    Text(Lesson.dayName(d, short: true)).tag(d)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(12)
-            Divider()
-            List {
-                if store.subjects.isEmpty {
-                    ContentUnavailableView {
-                        Label("Set up your timetable", systemImage: "graduationcap")
-                    } description: {
-                        Text("Add your subjects, then each lesson of the week. Homework you add to a subject shows up here and on your phone.")
-                    } actions: {
-                        Button("Add a subject") { newSubject() }
+        StormPage {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Timetable").font(.system(size: 28, weight: .semibold))
+                Spacer()
+                Picker("Day", selection: $day.animation(Motion.standard)) {
+                    ForEach(Timetable.schoolDays(store.lessons), id: \.self) { d in
+                        Text(Lesson.dayName(d, short: true)).tag(d)
                     }
-                } else {
-                    Section(sectionTitle(date)) {
-                        if dayLessons.isEmpty { Text("No lessons").foregroundStyle(.secondary) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+            if store.subjects.isEmpty {
+                ContentUnavailableView {
+                    Label("Set up your timetable", systemImage: "graduationcap")
+                } description: {
+                    Text("Add your subjects, then each lesson of the week. Homework you add to a subject shows up here and on your phone.")
+                } actions: {
+                    Button("Add a subject") { newSubject() }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                }
+                .padding(.top, 60)
+            } else {
+                SectionTitle(sectionTitle(date), count: dayLessons.count)
+                StormCard(padding: 6) {
+                    VStack(spacing: 0) {
+                        if dayLessons.isEmpty {
+                            Text("No lessons").foregroundStyle(t.onSurfaceVariant).padding(10)
+                        }
                         ForEach(dayLessons) { l in
                             LessonRow(lesson: l, date: date)
+                                .padding(.horizontal, 8).padding(.vertical, 6)
+                                .contentShape(Rectangle())
+                                .hoverHighlight()
                                 .onTapGesture(count: 2) { editingLesson = l }
                                 .contextMenu {
                                     Button("Add homework…") { homeworkFor = l }
@@ -47,16 +58,21 @@ struct TimetableView: View {
                                 }
                         }
                     }
-                    if !homework.isEmpty {
-                        Section("Homework") {
-                            ForEach(homework) { t in
-                                TaskRow(task: t).onTapGesture(count: 2) { editingTask = t }
-                            }
-                        }
-                    }
-                    Section("Subjects") {
+                }
+                .id(day)
+                .transition(.opacity)
+                if !homework.isEmpty {
+                    SectionTitle("Homework", count: homework.count)
+                    TaskCard(tasks: homework) { editingTask = $0 }
+                }
+                SectionTitle(title: "Subjects", count: store.subjects.count) { TextLink("New subject") { newSubject() } }
+                StormCard(padding: 6) {
+                    VStack(spacing: 0) {
                         ForEach(store.subjects) { s in
                             SubjectRow(subject: s)
+                                .padding(.horizontal, 10).padding(.vertical, 8)
+                                .contentShape(Rectangle())
+                                .hoverHighlight()
                                 .onTapGesture(count: 2) { editingSubject = s }
                                 .contextMenu {
                                     Button("Edit…") { editingSubject = s }
@@ -67,7 +83,6 @@ struct TimetableView: View {
                 }
             }
         }
-        .stormListBackground()
         .navigationTitle("Timetable")
         .toolbar {
             ToolbarItem {
@@ -106,6 +121,7 @@ struct TimetableView: View {
 
 struct LessonRow: View {
     @EnvironmentObject var store: AppStore
+    @Environment(\.storm) var t
     let lesson: Lesson
     let date: Date
 
@@ -138,7 +154,7 @@ struct LessonRow: View {
             Spacer()
             if due > 0 {
                 Label(due == 1 ? "Homework due" : "\(due) homework due", systemImage: "checklist")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.caption.weight(.medium)).foregroundStyle(t.amber)
             }
         }
         .padding(.vertical, 2)
