@@ -9,7 +9,7 @@ struct Place: Codable, Hashable, Identifiable {
     var region: String = ""
     var id: String { String(format: "%.3f,%.3f", latitude, longitude) }
     var label: String { region.isEmpty ? name : "\(name), \(region)" }
-    static let warsaw = Place(name: "Warsaw", latitude: 52.2298, longitude: 21.0118, region: "Masovian, Poland")
+    static let home = Place(name: "Pabianice", latitude: 51.6645, longitude: 19.3546, region: "Łódź Voivodeship, Poland")
 }
 
 /// WMO weather codes folded into the few kinds Storm draws (same groups as Android's WeatherKind).
@@ -204,7 +204,7 @@ final class WeatherStore: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: "weather.place"), let p = try? JSONDecoder().decode(Place.self, from: data) {
             place = p
         } else {
-            place = .warsaw
+            place = .home
         }
         if enabled { forecast = loadCache() }
     }
