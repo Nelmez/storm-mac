@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SidebarItem: Hashable {
-    case today, tasks, calendar, timetable, drive
+    case today, tasks, calendar, timetable, drive, photos
     case project(String)
 }
 
@@ -23,6 +23,7 @@ struct RootView: View {
                         Label("Calendar", systemImage: "calendar").tag(SidebarItem.calendar)
                         Label("Timetable", systemImage: "graduationcap").tag(SidebarItem.timetable)
                         Label("Drive", systemImage: "externaldrive").tag(SidebarItem.drive)
+                        Label("Photos", systemImage: "photo.on.rectangle").tag(SidebarItem.photos)
                     }
                     Section("Projects") {
                         ForEach(store.projects) { p in
@@ -91,6 +92,7 @@ struct RootView: View {
         case .calendar: CalendarView()
         case .timetable: TimetableView()
         case .drive: DriveView()
+        case .photos: PhotosView()
         case .project(let id): TasksView(projectID: id)
         }
     }

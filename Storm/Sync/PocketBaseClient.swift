@@ -174,6 +174,14 @@ final class PocketBaseClient {
 
     // MARK: Files
 
+    /// PocketBase's 320x320 thumbnail of an image (a server without the drive-extras migration sends the full image).
+    func thumbURL(collection: String, recordID: String, fileName: String) -> URL {
+        var comps = URLComponents(url: baseURL.appendingPathComponent("api/files/\(collection)/\(recordID)").appendingPathComponent(fileName),
+                                  resolvingAgainstBaseURL: false)!
+        comps.queryItems = [URLQueryItem(name: "thumb", value: "320x320")]
+        return comps.url!
+    }
+
     func download(collection: String, recordID: String, fileName: String, to dest: URL) async throws {
         let src = baseURL.appendingPathComponent("api/files/\(collection)/\(recordID)").appendingPathComponent(fileName)
         let req = makeRequest("GET", src)

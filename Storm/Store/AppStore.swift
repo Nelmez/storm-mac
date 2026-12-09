@@ -35,6 +35,8 @@ final class AppStore: ObservableObject {
     let db: LocalDatabase
     private(set) lazy var sync = SyncEngine(store: self)
     let reminders = ReminderScheduler()
+    /// Keep-on-this-Mac pins, folder backup and photo thumbnails.
+    private(set) lazy var extras = DriveExtras(store: self)
 
     var isSignedIn: Bool { TokenStore.token != nil }
     var hasAccount: Bool { !accountEmail.isEmpty }
@@ -81,6 +83,7 @@ final class AppStore: ObservableObject {
         pendingUploadIDs = db.pendingFileIDs()
         pendingChanges = db.pendingCount
         reminders.reschedule(events: events, tasks: tasks)
+        extras.filesChanged()
     }
 
     // MARK: Account
@@ -246,6 +249,7 @@ final class AppStore: ObservableObject {
 
     /// Local copy of a file: the cached download, or the staged copy waiting to upload.
     func localURL(for file: FileItem) -> URL? {
+        if let kept = extras.offlineURL(for: file) { return kept }
         if file.isUploaded {
             let cached = FileCache.url(recordID: file.id, fileName: file.file)
             if FileManager.default.fileExists(atPath: cached.path) { return cached }

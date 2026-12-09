@@ -24,7 +24,11 @@ struct DriveView: View {
                     Label((folder as NSString).lastPathComponent, systemImage: "folder.fill")
                         .foregroundStyle(.primary)
                         .onTapGesture(count: 2) { path = folder; selection = [] }
-                        .contextMenu { Button("Open") { path = folder } }
+                        .contextMenu {
+                            Button("Open") { path = folder }
+                            let pinned = store.extras.isFolderPinned(folder)
+                            Button(pinned ? "Don't keep on this Mac" : "Keep on this Mac") { store.extras.setFolderPinned(folder, !pinned) }
+                        }
                 }
                 ForEach(files) { file in
                     FileRow(file: file)
@@ -33,6 +37,8 @@ struct DriveView: View {
                         .contextMenu {
                             Button("Open") { store.open(file) }
                             Button("Save a copy…") { store.saveCopy(of: file) }
+                            let pinned = store.extras.isPinned(file)
+                            Button(pinned ? "Don't keep on this Mac" : "Keep on this Mac") { store.extras.setPinned(file, !pinned) }
                             Button("Rename…") { renameText = file.name; renaming = file }
                             Menu("Move to") {
                                 ForEach(store.allFolderPaths.sorted(), id: \.self) { target in
@@ -69,6 +75,13 @@ struct DriveView: View {
             ToolbarItemGroup {
                 Button { showNewFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
                 Button { pickFiles() } label: { Label("Upload", systemImage: "square.and.arrow.up") }
+                if path != "/" {
+                    let pinned = store.extras.isFolderPinned(path)
+                    Button { store.extras.setFolderPinned(path, !pinned) } label: {
+                        Label(pinned ? "Don't keep on this Mac" : "Keep on this Mac", systemImage: pinned ? "pin.slash" : "pin")
+                    }
+                    .help(pinned ? "Stop keeping this folder's files on this Mac" : "Keep every file in this folder on this Mac, even offline")
+                }
             }
         }
         .alert("New folder", isPresented: $showNewFolder) {
@@ -122,7 +135,7 @@ private struct FileRow: View {
                 .resizable().frame(width: 20, height: 20)
             Text(file.name)
             Spacer()
-            if store.downloading.contains(file.id) {
+            if store.downloading.contains(file.id) || store.extras.downloadingPins.contains(file.id) {
                 ProgressView().controlSize(.small)
             } else if store.pendingUploadIDs.contains(file.id) {
                 Image(systemName: "icloud.and.arrow.up").foregroundStyle(.secondary).help("Waiting to upload")
@@ -130,7 +143,11 @@ private struct FileRow: View {
                 if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
                     Text(Fmt.bytes(Int64(size))).font(.caption).foregroundStyle(.secondary)
                 }
-                Image(systemName: "checkmark.circle").foregroundStyle(.secondary).help("On this Mac")
+                if store.extras.isPinned(file) {
+                    Image(systemName: "pin.circle.fill").foregroundStyle(.green).help("Kept on this Mac")
+                } else {
+                    Image(systemName: "checkmark.circle").foregroundStyle(.secondary).help("On this Mac")
+                }
             } else {
                 Image(systemName: "icloud").foregroundStyle(.secondary).help("On the server; opens after a download")
             }
