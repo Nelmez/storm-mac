@@ -11,6 +11,8 @@ final class AppStore: ObservableObject {
     @Published private(set) var tasks: [TaskItem] = []
     @Published private(set) var events: [CalendarEvent] = []
     @Published private(set) var files: [FileItem] = []
+    @Published private(set) var subjects: [Subject] = []
+    @Published private(set) var lessons: [Lesson] = []
     @Published private(set) var pendingUploadIDs: Set<String> = []
     @Published private(set) var pendingChanges = 0
 
@@ -69,6 +71,9 @@ final class AppStore: ObservableObject {
         tasks = db.load(TaskItem.self).filter { $0.deleted == nil }
         events = db.load(CalendarEvent.self).filter { $0.deleted == nil }
         files = db.load(FileItem.self).filter { $0.deleted == nil }
+        subjects = db.load(Subject.self).filter { $0.deleted == nil }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        lessons = db.load(Lesson.self).filter { $0.deleted == nil && $0.isValid }
         pendingUploadIDs = db.pendingFileIDs()
         pendingChanges = db.pendingCount
         reminders.reschedule(events: events, tasks: tasks)
@@ -146,6 +151,33 @@ final class AppStore: ObservableObject {
         var t = task
         t.completed.toggle()
         save(t)
+    }
+
+    // MARK: Timetable
+
+    func subject(_ id: String?) -> Subject? {
+        guard let id else { return nil }
+        return subjects.first { $0.id == id }
+    }
+
+    /// Deleting a subject deletes its lessons; its homework stays as ordinary tasks.
+    func deleteSubject(_ s: Subject) {
+        for l in lessons where l.subject == s.id { delete(l) }
+        delete(s)
+    }
+
+    /// Open homework for a subject, due on [day].
+    func homeworkDue(subject: String, on day: Date) -> [TaskItem] {
+        tasks.filter { $0.subject == subject && !$0.completed && ($0.due.map { Calendar.current.isDate($0, inSameDayAs: day) } ?? false) }
+    }
+
+    /// Adds a homework task due at the subject's next lesson (noon, like every due date).
+    func addHomework(title: String, subject: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let day = Timetable.nextLessonDay(lessons, subject: subject, after: Date())
+        let due = day.flatMap { Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: $0) }
+        save(TaskItem(title: trimmed, due: due, subject: subject))
     }
 
     func project(_ id: String?) -> Project? {

@@ -9,7 +9,22 @@ One PocketBase (v0.23 or newer) on the Mac, bound to `127.0.0.1:8090`, reached
 from other devices through Tailscale. Schema = Hub's collections plus
 `server/pb_migrations/1765150000_storm_sync.js`.
 
-Synced collections, in pull order: `projects`, `folders`, `tasks`, `events`, `files`.
+Synced collections, in pull order: `projects`, `folders`, `subjects`, `lessons`, `tasks`, `events`, `files`.
+
+`subjects` and `lessons` come from `server/pb_migrations/1765300000_storm_timetable.js`. Until the server has
+them, apps skip pulling them and keep their changes queued (a 404 on push is not counted as a failed attempt).
+
+## Timetable and subtasks
+
+| Record | Fields |
+|---|---|
+| `subjects` | `name`, `color` (hex), `teacher`, `room` |
+| `lessons` | `subject` (subject id), `weekday` (1 = Monday .. 7 = Sunday), `start` / `end` ("HH:mm" local time), `room` (overrides the subject's) |
+| `tasks` | adds `subject` (homework for that subject id, or empty) and `subtasks`: JSON array of `{"id", "title", "done"}` |
+
+Lessons repeat every week. Deleting a subject soft-deletes its lessons; its homework stays as ordinary tasks.
+"Add homework" on a lesson sets the due date to the subject's next lesson day after today (noon, like every due date).
+
 
 Every synced record has:
 

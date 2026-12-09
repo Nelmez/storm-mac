@@ -124,22 +124,32 @@ struct TaskItem: SyncModel {
     var due: Date?
     var priority: Priority = .medium
     var project: String?
+    /// Subject id when this task is homework (timetable).
+    var subject: String?
+    /// Checklist of steps inside the task.
+    var subtasks: [Subtask] = []
     var deleted: Date?
 
-    init(id: String = StormID.make(), title: String, due: Date? = nil, project: String? = nil) {
-        self.id = id; self.title = title; self.due = due; self.project = project
+    init(id: String = StormID.make(), title: String, due: Date? = nil, project: String? = nil, subject: String? = nil) {
+        self.id = id; self.title = title; self.due = due; self.project = project; self.subject = subject
     }
+
+    var subtasksDone: Int { subtasks.filter(\.done).count }
 
     init(json j: [String: Any]) {
         id = J.str(j, "id"); title = J.str(j, "title"); notes = J.str(j, "notes")
         completed = J.bool(j, "completed"); due = J.date(j, "due")
         priority = Priority(rawValue: J.str(j, "priority")) ?? .medium
         project = J.optStr(j, "project"); deleted = J.date(j, "deleted")
+        subject = J.optStr(j, "subject")
+        subtasks = Subtask.list(from: j["subtasks"])
     }
 
     var fields: [String: Any] {
         ["title": title, "notes": notes, "completed": completed, "due": PBDate.format(due),
-         "priority": priority.rawValue, "project": project ?? "", "deleted": PBDate.format(deleted)]
+         "priority": priority.rawValue, "project": project ?? "", "subject": subject ?? "",
+         "subtasks": subtasks.filter { !$0.title.trimmingCharacters(in: .whitespaces).isEmpty }.map(\.json),
+         "deleted": PBDate.format(deleted)]
     }
 }
 
@@ -244,4 +254,162 @@ struct FileItem: SyncModel {
     var fields: [String: Any] { ["name": name, "folderPath": folderPath, "deleted": PBDate.format(deleted)] }
 
     var isUploaded: Bool { !file.isEmpty }
+}
+
+// MARK: - Subtasks (JSON array inside a task, same shape as Android)
+
+struct Subtask: Identifiable, Hashable {
+    var id: String = StormID.make()
+    var title: String
+    var done: Bool = false
+
+    var json: [String: Any] { ["id": id, "title": title, "done": done] }
+
+    static func list(from value: Any?) -> [Subtask] {
+        guard let arr = value as? [Any] else { return [] }
+        return arr.compactMap { e in
+            guard let o = e as? [String: Any] else { return nil }
+            let title = J.str(o, "title")
+            guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+            return Subtask(id: J.optStr(o, "id") ?? StormID.make(), title: title, done: J.bool(o, "done"))
+        }
+    }
+}
+
+// MARK: - Timetable (subjects + weekly lessons)
+
+struct Subject: SyncModel {
+    static let collection = "subjects"
+    /// Colours offered for subjects; the phone offers the same list.
+    static let palette = ["#8B97FF", "#FFB547", "#5EE0B0", "#F472B6", "#60A5FA", "#A78BFA", "#FF7A59", "#22D3EE", "#A3E635", "#F87171"]
+
+    var id: String
+    var name: String
+    var color: String
+    var teacher: String = ""
+    var room: String = ""
+    var deleted: Date?
+
+    init(id: String = StormID.make(), name: String, color: String = Subject.palette[0]) {
+        self.id = id; self.name = name; self.color = color
+    }
+
+    init(json j: [String: Any]) {
+        id = J.str(j, "id"); name = J.str(j, "name"); color = J.optStr(j, "color") ?? "#4c57ae"
+        teacher = J.str(j, "teacher"); room = J.str(j, "room"); deleted = J.date(j, "deleted")
+    }
+
+    var fields: [String: Any] {
+        ["name": name, "color": color, "teacher": teacher, "room": room, "deleted": PBDate.format(deleted)]
+    }
+}
+
+/// Minutes since midnight, written as "HH:mm" local wall-clock time.
+struct ClockTime: Hashable, Comparable {
+    var minutes: Int
+
+    init(minutes: Int) { self.minutes = max(0, min(23 * 60 + 59, minutes)) }
+    init(hour: Int, minute: Int) { self.init(minutes: hour * 60 + minute) }
+
+    init?(_ s: String) {
+        let parts = s.trimmingCharacters(in: .whitespaces).split(separator: ":")
+        guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]), (0..<24).contains(h), (0..<60).contains(m) else { return nil }
+        self.init(hour: h, minute: m)
+    }
+
+    var hour: Int { minutes / 60 }
+    var minute: Int { minutes % 60 }
+    var text: String { String(format: "%02d:%02d", hour, minute) }
+
+    func adding(_ m: Int) -> ClockTime { ClockTime(minutes: minutes + m) }
+
+    /// This time on [day], in the Mac's time zone.
+    func on(_ day: Date) -> Date {
+        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
+    }
+
+    static func from(_ date: Date) -> ClockTime {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return ClockTime(hour: c.hour ?? 0, minute: c.minute ?? 0)
+    }
+
+    static func < (a: ClockTime, b: ClockTime) -> Bool { a.minutes < b.minutes }
+}
+
+/// One weekly lesson. `weekday` is ISO: 1 = Monday ... 7 = Sunday (Android's DayOfWeek numbering).
+struct Lesson: SyncModel {
+    static let collection = "lessons"
+    var id: String
+    var subject: String
+    var weekday: Int
+    var start: ClockTime
+    var end: ClockTime
+    var room: String = ""
+    var deleted: Date?
+
+    init(id: String = StormID.make(), subject: String, weekday: Int, start: ClockTime, end: ClockTime) {
+        self.id = id; self.subject = subject; self.weekday = weekday; self.start = start; self.end = end
+    }
+
+    init(json j: [String: Any]) {
+        id = J.str(j, "id"); subject = J.str(j, "subject")
+        weekday = J.int(j, "weekday") ?? 0
+        start = ClockTime(J.str(j, "start")) ?? ClockTime(hour: 8, minute: 0)
+        let e = ClockTime(J.str(j, "end"))
+        end = (e != nil && e! > start) ? e! : start.adding(45)
+        room = J.str(j, "room"); deleted = J.date(j, "deleted")
+    }
+
+    /// Rows with a weekday outside 1...7 are ignored, like on the phone.
+    var isValid: Bool { (1...7).contains(weekday) }
+
+    var fields: [String: Any] {
+        ["subject": subject, "weekday": weekday, "start": start.text, "end": end.text, "room": room, "deleted": PBDate.format(deleted)]
+    }
+
+    /// ISO weekday (1 = Monday) of a date.
+    static func isoWeekday(_ date: Date) -> Int {
+        let w = Calendar.current.component(.weekday, from: date) // 1 = Sunday
+        return w == 1 ? 7 : w - 1
+    }
+
+    static func dayName(_ iso: Int, short: Bool = false) -> String {
+        let symbols = short ? Calendar.current.shortStandaloneWeekdaySymbols : Calendar.current.standaloneWeekdaySymbols
+        return symbols[iso % 7] // symbols[0] is Sunday
+    }
+}
+
+/// Same rules as Android's core Timetable object.
+enum Timetable {
+    static func lessons(_ all: [Lesson], on day: Date) -> [Lesson] {
+        let w = Lesson.isoWeekday(day)
+        return all.filter { $0.weekday == w }.sorted { ($0.start, $0.end.minutes) < ($1.start, $1.end.minutes) }
+    }
+
+    /// The next day strictly after [after] with a lesson of [subject], or nil if it has none.
+    static func nextLessonDay(_ all: [Lesson], subject: String, after: Date) -> Date? {
+        let days = Set(all.filter { $0.subject == subject }.map(\.weekday))
+        guard !days.isEmpty else { return nil }
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: after)
+        for i in 1...7 {
+            let d = cal.date(byAdding: .day, value: i, to: start)!
+            if days.contains(Lesson.isoWeekday(d)) { return d }
+        }
+        return nil
+    }
+
+    /// Monday to Friday, plus Saturday/Sunday only when they have lessons.
+    static func schoolDays(_ all: [Lesson]) -> [Int] {
+        let used = Set(all.map(\.weekday))
+        return (1...7).filter { $0 <= 5 || used.contains($0) }
+    }
+
+    /// The date this ISO weekday next falls on, today included.
+    static func nextDate(weekday: Int, from today: Date = Date()) -> Date {
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: today)
+        let delta = (weekday - Lesson.isoWeekday(start) + 7) % 7
+        return cal.date(byAdding: .day, value: delta, to: start)!
+    }
 }
