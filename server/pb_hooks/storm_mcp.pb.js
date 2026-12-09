@@ -4,11 +4,19 @@
 //
 //   POST /mcp   MCP "Streamable HTTP" (JSON responses, no sessions)
 //
-// Auth: every request must send `Authorization: Bearer <token>`, where <token> is the
+//   POST /mcp/<token>   same, with the token in the path instead of a header
+//
+// Auth: every request must send `Authorization: Bearer <token>` (or use the path form), where <token> is the
 // "token" in ../storm_mcp.json (next to the pocketbase binary). Without that file the
 // endpoint stays switched off. PocketBase reloads this file by itself when it changes.
 
 routerAdd("POST", "/mcp", (e) => {
+  const lib = require(`${__hooks}/storm_mcp_lib.js`);
+  return lib.handle(e);
+});
+
+// Same endpoint with the token in the path, for Claude apps that can't send a header.
+routerAdd("POST", "/mcp/{key}", (e) => {
   const lib = require(`${__hooks}/storm_mcp_lib.js`);
   return lib.handle(e);
 });

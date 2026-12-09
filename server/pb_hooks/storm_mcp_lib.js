@@ -25,6 +25,8 @@ function loadConfig() {
 }
 
 function authorized(e, cfg) {
+  const key = e.request.pathValue("key");
+  if (key) return $security.equal(key, cfg.token);
   const header = e.request.header.get("Authorization") || "";
   const m = /^Bearer\s+(.+)$/i.exec(header.trim());
   if (!m) return false;
@@ -767,6 +769,8 @@ function handle(e) {
   const cfg = loadConfig();
   if (!cfg) return e.json(404, { error: "Storm MCP is not configured." });
   if (!authorized(e, cfg)) {
+    // Path form: a wrong key looks like a missing page, so clients don't start an OAuth sign-in.
+    if (e.request.pathValue("key")) return e.json(404, { error: "Not found." });
     e.response.header().set("WWW-Authenticate", 'Bearer realm="storm"');
     return e.json(401, { error: "Missing or wrong token." });
   }

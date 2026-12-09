@@ -23,6 +23,10 @@ MCP Streamable HTTP, stateless: every `POST /mcp` gets a JSON reply (no SSE, no 
 Auth is a static header, `Authorization: Bearer <token>`, compared in constant time.
 Wrong or missing token: `401`.
 
+Claude apps that can't add a header (the Android app's connector form) can use
+`POST /mcp/<token>` instead: the token is the last part of the URL. A wrong token there
+answers `404`, so the client doesn't try an OAuth sign-in.
+
 ## Tools
 
 `list_tasks`, `create_task`, `update_task` (fields, done/undone, subtasks), `delete_task`,
@@ -45,7 +49,7 @@ tailscale funnel --bg --https=8443 --set-path=/mcp http://127.0.0.1:8090/mcp
 ```
 
 Connector URL: `https://storm-mac.tail04c4a3.ts.net:8443/mcp`, with a request header
-`Authorization` = `Bearer <token>`. It only works while the Mac is awake and online.
+`Authorization` = `Bearer <token>`; or, with no header, `https://storm-mac.tail04c4a3.ts.net:8443/mcp/<token>`. It only works while the Mac is awake and online.
 
 Turn it off: `tailscale funnel --https=8443 --set-path=/mcp off` (or `tailscale funnel reset`
 to drop every Funnel). New token: edit `storm_mcp.json` and update the connector.
