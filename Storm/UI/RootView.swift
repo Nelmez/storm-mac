@@ -28,10 +28,9 @@ struct RootView: View {
             NavigationSplitView {
                 List(selection: $nav.section) {
                     Section {
-                        Label("Today", systemImage: "sun.max").tag(SidebarItem.today)
-                            .badge(badges.today)
-                        Label("Tasks", systemImage: "checklist").tag(SidebarItem.tasks)
-                            .badge(badges.open)
+                        // .badge must come before .tag: a tag that isn't outermost is lost and the row can't be selected.
+                        Label("Today", systemImage: "sun.max").badge(badges.today).tag(SidebarItem.today)
+                        Label("Tasks", systemImage: "checklist").badge(badges.open).tag(SidebarItem.tasks)
                         Label("Calendar", systemImage: "calendar").tag(SidebarItem.calendar)
                         Label("Timetable", systemImage: "graduationcap").tag(SidebarItem.timetable)
                         Label("Drive", systemImage: "externaldrive").tag(SidebarItem.drive)
@@ -40,8 +39,8 @@ struct RootView: View {
                     Section("Projects") {
                         ForEach(store.projects) { p in
                             Label { Text(p.name) } icon: { Image(systemName: "circle.fill").foregroundStyle(Color(hex: p.color)) }
-                                .tag(SidebarItem.project(p.id))
                                 .badge(badges.byProject[p.id] ?? 0)
+                                .tag(SidebarItem.project(p.id))
                                 .contextMenu {
                                     Button("Edit…") { editingProject = p }
                                     Button("Delete", role: .destructive) { store.delete(p) }
