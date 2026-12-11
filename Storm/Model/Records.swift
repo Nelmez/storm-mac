@@ -435,3 +435,9 @@ enum Timetable {
         return cal.date(byAdding: .day, value: delta, to: start)!
     }
 }
+
+extension Lesson {
+    /// Imported from Kreda (the eduVULCAN app) on the phone. The phone gives these ids starting with "kreda"
+    /// and replaces them at each import, so edits belong in the school diary.
+    var fromKreda: Bool { id.hasPrefix("kreda") }
+}

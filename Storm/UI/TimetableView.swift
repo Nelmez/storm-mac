@@ -29,6 +29,20 @@ struct TimetableView: View {
                 .labelsHidden()
                 .fixedSize()
             }
+            if store.lessons.contains(where: \.fromKreda) {
+                StormCard(padding: 12) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .foregroundStyle(t.onSurfaceVariant)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("From Kreda")
+                            Text("Your phone keeps these lessons in step with the school diary. Change them there; edits here are replaced at the next import.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                }
+            }
             if store.subjects.isEmpty {
                 ContentUnavailableView {
                     Label("Set up your timetable", systemImage: "graduationcap")
@@ -222,6 +236,10 @@ struct LessonEditor: View {
                 }
             }
             TextField("Room", text: $lesson.room, prompt: Text(store.subject(lesson.subject)?.room.isEmpty == false ? "Usually \(store.subject(lesson.subject)!.room)" : "e.g. 204"))
+            if lesson.fromKreda {
+                Text("This lesson comes from Kreda on your phone. Changes are replaced at the next import, so fix it in the school diary.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if lesson.end <= lesson.start {
                 Text("The lesson ends before it starts.").foregroundStyle(.red).font(.callout)
             }
