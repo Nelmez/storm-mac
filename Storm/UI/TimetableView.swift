@@ -29,20 +29,7 @@ struct TimetableView: View {
                 .labelsHidden()
                 .fixedSize()
             }
-            if store.lessons.contains(where: \.fromKreda) {
-                StormCard(padding: 12) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .foregroundStyle(t.onSurfaceVariant)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("From Kreda")
-                            Text("Your phone keeps these lessons in step with the school diary. Change them there; edits here are replaced at the next import.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    }
-                }
-            }
+            KredaCard(imported: store.lessons.filter(\.fromKreda).count)
             if store.subjects.isEmpty {
                 ContentUnavailableView {
                     Label("Set up your timetable", systemImage: "graduationcap")
@@ -372,5 +359,30 @@ private struct HomeworkSheet: View {
     private func add() {
         store.addHomework(title: title, subject: lesson.subject)
         dismiss()
+    }
+}
+
+/// Kreda (the eduVULCAN app) only runs on the phone, so the import is started there; the Mac shows where it stands.
+private struct KredaCard: View {
+    @Environment(\.storm) var t
+    let imported: Int
+
+    var body: some View {
+        StormCard(padding: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .foregroundStyle(imported > 0 ? t.mint : t.onSurfaceVariant)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(imported > 0 ? "From Kreda" : "Import from Kreda")
+                    Text(imported > 0
+                         ? "\(imported) lessons come from the school diary through Kreda on your phone, and update by themselves. Change them there; edits here are replaced at the next import."
+                         : "Kreda runs on your phone. In Storm on Android, open Calendar, then Timetable, and tap Import from Kreda. The lessons show up here after the next sync.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+            }
+        }
     }
 }
