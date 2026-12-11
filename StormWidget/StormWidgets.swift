@@ -28,7 +28,7 @@ struct AgendaProvider: TimelineProvider {
         let now = Date()
         // A new entry whenever an event ends, so finished events drop off without waiting for the app.
         var dates = [now]
-        for item in snap?.items ?? [] {
+        for item in (snap?.items ?? []) + (snap?.lessons ?? []) {
             if let end = item.end, end > now, end < now.addingTimeInterval(24 * 3600) { dates.append(end) }
         }
         let midnight = Calendar.current.startOfDay(for: now.addingTimeInterval(24 * 3600))
@@ -86,9 +86,10 @@ struct AgendaView: View {
             }
             if entry.snapshot == nil {
                 Text("Open Storm once to fill this widget.").font(.caption).foregroundStyle(.secondary)
-            } else if items.isEmpty {
-                Text("Nothing left today").font(.subheadline.weight(.medium))
-                if let t = tomorrow { row(t, prefix: "Tomorrow · ") }
+            } else if items.isEmpty, let snap = entry.snapshot {
+                Text(snap.emptyHeadline(at: now)).font(.subheadline.weight(.medium))
+                if let lesson = snap.lessonsLeft(at: now).first { row(lesson) }
+                else if let t = tomorrow { row(t, prefix: "Tomorrow · ") }
             } else {
                 ForEach(items.prefix(limit)) { row($0) }
                 if items.count > limit {

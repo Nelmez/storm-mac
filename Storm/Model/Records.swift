@@ -408,6 +408,21 @@ enum Timetable {
         return all.filter { $0.weekday == w }.sorted { ($0.start, $0.end.minutes) < ($1.start, $1.end.minutes) }
     }
 
+    /// Today's lessons that haven't ended yet at `now` (the one on now included), earliest first.
+    static func lessonsLeft(_ all: [Lesson], now: Date = Date()) -> [Lesson] {
+        let t = ClockTime.from(now)
+        return lessons(all, on: now).filter { $0.end > t }
+    }
+
+    /// The lesson on at `now`, or else the next one later today. `isNow` is true when it's on now.
+    /// Same rule as the phone's Timetable.nowOrNext.
+    static func nowOrNext(_ all: [Lesson], now: Date = Date()) -> (lesson: Lesson, isNow: Bool)? {
+        let today = lessons(all, on: now)
+        let t = ClockTime.from(now)
+        if let on = today.first(where: { $0.start <= t && t < $0.end }) { return (on, true) }
+        return today.first(where: { $0.start > t }).map { ($0, false) }
+    }
+
     /// The next day strictly after [after] with a lesson of [subject], or nil if it has none.
     static func nextLessonDay(_ all: [Lesson], subject: String, after: Date) -> Date? {
         let days = Set(all.filter { $0.subject == subject }.map(\.weekday))

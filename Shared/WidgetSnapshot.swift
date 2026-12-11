@@ -30,6 +30,29 @@ struct WidgetSnapshot: Codable {
     var weather: Weather?
     /// Events from now until the end of tomorrow, and open tasks due today or earlier.
     var items: [Item]
+    /// Today's lessons from the timetable (start/end set), so the widget can count the ones left.
+    /// Optional so a snapshot written by an older app still loads.
+    var lessons: [Item]? = nil
+    /// Tasks due today that are already ticked.
+    var doneToday: Int? = nil
+
+    /// What the agenda widget says when no events or tasks are left: "All done" only once school is over too.
+    /// Same wording as the phone's widget (AgendaData.emptyHeadline).
+    func emptyHeadline(at now: Date) -> String {
+        let left = lessonsLeft(at: now).count
+        let lessons = left == 1 ? "1 lesson" : "\(left) lessons"
+        if left > 0 && (doneToday ?? 0) > 0 { return "Tasks done, \(lessons) to go" }
+        if left > 0 { return "\(lessons) left today" }
+        if (doneToday ?? 0) > 0 { return "All done for today" }
+        return "Nothing left today"
+    }
+
+    func lessonsLeft(at now: Date) -> [Item] {
+        (lessons ?? []).filter { l in
+            guard let s = l.start, let e = l.end else { return false }
+            return Calendar.current.isDate(s, inSameDayAs: now) && e > now
+        }
+    }
 
     static var folder: URL {
         // Inside the sandbox, NSHomeDirectory() is the container; the shared folder is in the real home.

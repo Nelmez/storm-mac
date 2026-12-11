@@ -397,16 +397,21 @@ func greeting(_ date: Date = Date()) -> String {
     }
 }
 
-/// Same wording as the phone (TodayScreen.kt todayHeadline): tasks first, then events,
-/// "Nothing planned" only when both are empty.
-func todayHeadline(open: Int, done: Int, eventsLeft: Int, eventsTotal: Int) -> String {
+/// Same wording as the phone (TodayScreen.kt todayHeadline): tasks first, then lessons, then events.
+/// "All done for today" only once today's tasks are ticked and the last lesson is over;
+/// "Nothing planned" only when the day was empty.
+func todayHeadline(open: Int, done: Int, eventsLeft: Int, eventsTotal: Int, lessonsLeft: Int = 0, lessonsTotal: Int = 0) -> String {
     func events(_ n: Int) -> String { n == 1 ? "1 event" : "\(n) events" }
+    func lessons(_ n: Int) -> String { n == 1 ? "1 lesson" : "\(n) lessons" }
     if open == 1 { return "1 task left" }
     if open > 1 { return "\(open) tasks left" }
+    if done > 0 && lessonsLeft > 0 { return "Tasks done, \(lessons(lessonsLeft)) to go" }
+    if lessonsLeft > 0 && lessonsLeft == lessonsTotal { return "\(lessons(lessonsLeft)) today" }
+    if lessonsLeft > 0 { return "\(lessons(lessonsLeft)) left" }
     if done > 0 && eventsLeft > 0 { return "Tasks done, \(events(eventsLeft)) to go" }
     if done > 0 { return "All done for today" }
     if eventsLeft > 0 && eventsLeft == eventsTotal { return "\(events(eventsLeft)) today" }
     if eventsLeft > 0 { return "\(events(eventsLeft)) left today" }
-    if eventsTotal > 0 { return "Done for the day" }
+    if eventsTotal > 0 || lessonsTotal > 0 { return "Done for the day" }
     return "Nothing planned"
 }
