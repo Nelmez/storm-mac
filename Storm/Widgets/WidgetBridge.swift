@@ -73,8 +73,14 @@ final class WidgetBridge {
             .map { t in
                 WidgetSnapshot.Item(id: t.id, isTask: true, title: t.title, colorHex: color(t.project), overdue: (t.due ?? now) < today)
             }
+        let lessons = Timetable.lessons(store.lessons, on: today).map { l in
+            let subject = store.subject(l.subject)
+            return WidgetSnapshot.Item(id: "lesson-" + l.id, isTask: false, title: subject.map(\.name).flatMap { $0.isEmpty ? nil : $0 } ?? "Lesson",
+                                       start: l.start.on(today), end: l.end.on(today), colorHex: subject?.color ?? "#6D7BFF")
+        }
+        let doneToday = store.tasks.filter { $0.completed && ($0.due.map { cal.isDate($0, inSameDayAs: today) } ?? false) }.count
         return WidgetSnapshot(generatedAt: now, place: weather.place.name,
                               weather: weather.enabled ? w(weather.forecast?.now(now)) : nil,
-                              items: Array(events) + Array(tasks))
+                              items: Array(events) + Array(tasks), lessons: lessons, doneToday: doneToday)
     }
 }

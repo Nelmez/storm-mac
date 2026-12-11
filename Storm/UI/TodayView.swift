@@ -34,12 +34,15 @@ struct TodayView: View {
             .sorted { ($0.completed ? 1 : 0, Self.rank($0.priority), $0.title) < ($1.completed ? 1 : 0, Self.rank($1.priority), $1.title) }
         let done = todays.filter(\.completed).count
         let lessons = Timetable.lessons(store.lessons, on: start)
+        let lessonsLeft = Timetable.lessonsLeft(store.lessons, now: now)
 
         StormPage {
             header(now: now)
 
             HeroCard(open: todays.count - done, done: done, overdue: overdue.count,
-                     eventsLeft: upcoming.count, eventsTotal: timed.count) { nav.section = .tasks }
+                     eventsLeft: upcoming.count, eventsTotal: timed.count,
+                     lessonsLeft: lessonsLeft.count, lessonsTotal: lessons.count,
+                     lessonTag: lessonTag(now: now)) { nav.section = .tasks }
                 .padding(.top, 18)
 
             if weather.enabled && weather.forecast?.now() != nil {
@@ -78,8 +81,7 @@ struct TodayView: View {
             }
 
             if !lessons.isEmpty {
-                let left = lessons.filter { $0.end > ClockTime.from(now) }.count
-                SectionTitle(title: "Lessons", count: left) { TextLink("Timetable") { nav.section = .timetable } }
+                SectionTitle(title: "Lessons", count: lessonsLeft.count) { TextLink("Timetable") { nav.section = .timetable } }
                 StormCard(padding: 8) {
                     VStack(spacing: 2) {
                         ForEach(lessons) { LessonRow(lesson: $0, date: start).padding(.horizontal, 6).padding(.vertical, 4) }
@@ -123,6 +125,14 @@ struct TodayView: View {
         }
     }
 
+    /// "Now: Maths until 10:45" or "Next: Maths 10:00", like the phone; nil once school is over.
+    private func lessonTag(now: Date) -> String? {
+        guard let hit = Timetable.nowOrNext(store.lessons, now: now) else { return nil }
+        let lesson = hit.lesson
+        let name = store.subject(lesson.subject).map(\.name).flatMap { $0.isEmpty ? nil : $0 } ?? "Lesson"
+        return hit.isNow ? "Now: \(name) until \(lesson.end.text)" : "Next: \(name) \(lesson.start.text)"
+    }
+
     static func rank(_ p: Priority) -> Int {
         switch p { case .high: return 0; case .medium: return 1; case .low: return 2 }
     }
@@ -136,6 +146,9 @@ struct HeroCard: View {
     let overdue: Int
     let eventsLeft: Int
     let eventsTotal: Int
+    var lessonsLeft = 0
+    var lessonsTotal = 0
+    var lessonTag: String? = nil
     let onTap: () -> Void
 
     var body: some View {
@@ -145,7 +158,8 @@ struct HeroCard: View {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Today").font(.callout.weight(.medium)).foregroundStyle(t.onPrimaryContainer.opacity(0.8))
-                    Text(todayHeadline(open: open, done: done, eventsLeft: eventsLeft, eventsTotal: eventsTotal))
+                    Text(todayHeadline(open: open, done: done, eventsLeft: eventsLeft, eventsTotal: eventsTotal,
+                                       lessonsLeft: lessonsLeft, lessonsTotal: lessonsTotal))
                         .font(.system(size: 24, weight: .semibold))
                         .foregroundStyle(t.onPrimaryContainer)
                         .contentTransition(.numericText())
@@ -153,6 +167,9 @@ struct HeroCard: View {
                         if eventsTotal > 0 {
                             Chip(text: eventsTotal == 1 ? "1 event" : "\(eventsTotal) events",
                                  fg: t.onPrimaryContainer, bg: t.onPrimaryContainer.opacity(0.1))
+                        }
+                        if let lessonTag {
+                            Chip(text: lessonTag, systemImage: "graduationcap", fg: t.onPrimaryContainer, bg: t.onPrimaryContainer.opacity(0.1))
                         }
                         if overdue > 0 {
                             Chip(text: "\(overdue) overdue", dot: t.danger, fg: t.onPrimaryContainer, bg: t.onPrimaryContainer.opacity(0.1))
