@@ -116,6 +116,19 @@ enum ScreenshotRunner {
             }
         }
 
+        // The other calendar layouts (Month is the default above).
+        d.set(StormPalette.indigo.rawValue, forKey: ThemeKeys.palette)
+        d.set(AppearanceMode.dark.rawValue, forKey: ThemeKeys.mode)
+        d.set(false, forKey: ThemeKeys.pureBlack)
+        StormThemed.applyAppearance(AppearanceMode.dark.rawValue)
+        nav.section = .calendar
+        for layout in [CalendarLayout.week, .agenda] {
+            d.set(layout.rawValue, forKey: "calendar.view")
+            try? await Task.sleep(for: .seconds(1.2))
+            await save(window, to: out.appendingPathComponent("indigo-dark-calendar-\(layout.rawValue.lowercased()).png"))
+        }
+        d.set(CalendarLayout.month.rawValue, forKey: "calendar.view")
+
         // Settings > Appearance, light and dark.
         d.set("appearance", forKey: "settings.tab")
         d.set(StormPalette.indigo.rawValue, forKey: ThemeKeys.palette)

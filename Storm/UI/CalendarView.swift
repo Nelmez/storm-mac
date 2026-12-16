@@ -9,6 +9,8 @@ struct CalendarView: View {
     @State private var editingEvent: CalendarEvent?
     /// +1 / -1: which way the month grid slides.
     @State private var direction = 1
+    /// Week / Month / Agenda, remembered on this Mac (same names as Android's Settings.calendarView).
+    @AppStorage("calendar.view") private var layout: CalendarLayout = .month
 
     private let cal = Calendar.current
 
@@ -20,74 +22,131 @@ struct CalendarView: View {
     }
 
     var body: some View {
-        let days = gridDays
-        let occurrences = Recurrence.expand(store.events, from: days.first!, to: cal.date(byAdding: .day, value: 1, to: days.last!)!)
-        let byDay = Dictionary(grouping: occurrences) { cal.startOfDay(for: $0.start) }
-        let symbols = Array(cal.shortWeekdaySymbols[(cal.firstWeekday - 1)...] + cal.shortWeekdaySymbols[..<(cal.firstWeekday - 1)])
+        Group {
+            switch layout {
+            case .agenda:
+                AgendaListView(onOpen: { editingEvent = $0.event }, onNew: { newEvent(on: $0) })
+            case .week, .month:
+                HStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        header
+                        if layout == .month { monthGrid } else { weekGrid }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(20)
+                    .frame(minWidth: 520)
+                    .clipped()
 
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(month.formatted(.dateTime.month(.wide).year()))
-                        .font(.system(size: 26, weight: .semibold))
-                        .contentTransition(.numericText(countsDown: direction < 0))
-                    Spacer()
-                    HStack(spacing: 2) {
-                        RoundIconButton(systemImage: "chevron.left", help: "Previous month") { shift(-1) }
-                        Button("Today") {
-                            let target = cal.date(from: cal.dateComponents([.year, .month], from: Date()))!
-                            direction = target < month ? -1 : 1
-                            withAnimation(Motion.standard) {
-                                month = target
-                                selectedDay = cal.startOfDay(for: Date())
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
-                        RoundIconButton(systemImage: "chevron.right", help: "Next month") { shift(1) }
-                    }
+                    dayPanel(occurrences(on: selectedDay))
+                        .frame(width: 300)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .background(t.surfaceContainer.opacity(0.6))
                 }
-
-                HStack(spacing: 4) {
-                    ForEach(symbols, id: \.self) {
-                        Text($0.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(t.onSurfaceVariant)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 8)
-                    }
-                }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
-                    ForEach(days, id: \.self) { day in
-                        DayCell(day: day,
-                                inMonth: cal.isDate(day, equalTo: month, toGranularity: .month),
-                                selected: cal.isDate(day, inSameDayAs: selectedDay),
-                                items: byDay[day] ?? [])
-                            .onTapGesture(count: 2) { newEvent(on: day) }
-                            .onTapGesture { withAnimation(Motion.quick) { selectedDay = day } }
-                    }
-                }
-                .id(month)
-                .transition(.asymmetric(
-                    insertion: .move(edge: direction > 0 ? .trailing : .leading).combined(with: .opacity),
-                    removal: .opacity))
-                Spacer(minLength: 0)
             }
-            .padding(20)
-            .frame(minWidth: 520)
-            .clipped()
-
-            dayPanel(byDay[selectedDay] ?? [])
-                .frame(width: 300)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .background(t.surfaceContainer.opacity(0.6))
         }
         .background(t.surface)
         .navigationTitle("Calendar")
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("View", selection: $layout) {
+                    ForEach(CalendarLayout.allCases) { Label($0.rawValue, systemImage: $0.symbol).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .help("Week, month or agenda")
+            }
             ToolbarItem {
                 Button { newEvent(on: selectedDay) } label: { Label("New event", systemImage: "plus") }
                     .help("New event on \(Fmt.day(selectedDay))")
             }
         }
         .sheet(item: $editingEvent) { EventEditor(event: $0) }
+    }
+
+    private var weekStart: Date { cal.dateInterval(of: .weekOfYear, for: selectedDay)?.start ?? selectedDay }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text((layout == .week ? weekStart : month).formatted(.dateTime.month(.wide).year()))
+                .font(.system(size: 26, weight: .semibold))
+                .contentTransition(.numericText(countsDown: direction < 0))
+            if layout == .week {
+                Text("Week \(cal.component(.weekOfYear, from: weekStart))")
+                    .font(.callout).foregroundStyle(t.onSurfaceVariant)
+            }
+            Spacer()
+            HStack(spacing: 2) {
+                RoundIconButton(systemImage: "chevron.left", help: layout == .week ? "Previous week" : "Previous month") { shift(-1) }
+                Button("Today") {
+                    let target = cal.date(from: cal.dateComponents([.year, .month], from: Date()))!
+                    direction = target < month || cal.startOfDay(for: Date()) < selectedDay ? -1 : 1
+                    withAnimation(Motion.standard) {
+                        month = target
+                        selectedDay = cal.startOfDay(for: Date())
+                    }
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                RoundIconButton(systemImage: "chevron.right", help: layout == .week ? "Next week" : "Next month") { shift(1) }
+            }
+        }
+    }
+
+    private func occurrences(on day: Date) -> [Occurrence] {
+        let start = cal.startOfDay(for: day)
+        let end = cal.date(byAdding: .day, value: 1, to: start)!
+        return Recurrence.expand(store.events, from: start, to: end.addingTimeInterval(-1)).filter { $0.start < end && ($0.end > start || $0.start >= start) }
+    }
+
+    private var monthGrid: some View {
+        let days = gridDays
+        let occurrences = Recurrence.expand(store.events, from: days.first!, to: cal.date(byAdding: .day, value: 1, to: days.last!)!)
+        let byDay = Dictionary(grouping: occurrences) { cal.startOfDay(for: $0.start) }
+        let symbols = Array(cal.shortWeekdaySymbols[(cal.firstWeekday - 1)...] + cal.shortWeekdaySymbols[..<(cal.firstWeekday - 1)])
+        return VStack(spacing: 10) {
+            HStack(spacing: 4) {
+                ForEach(symbols, id: \.self) {
+                    Text($0.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(t.onSurfaceVariant)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 8)
+                }
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
+                ForEach(days, id: \.self) { day in
+                    DayCell(day: day,
+                            inMonth: cal.isDate(day, equalTo: month, toGranularity: .month),
+                            selected: cal.isDate(day, inSameDayAs: selectedDay),
+                            items: byDay[day] ?? [])
+                        .onTapGesture(count: 2) { newEvent(on: day) }
+                        .onTapGesture { withAnimation(Motion.quick) { selectedDay = day } }
+                }
+            }
+            .id(month)
+            .transition(.asymmetric(
+                insertion: .move(edge: direction > 0 ? .trailing : .leading).combined(with: .opacity),
+                removal: .opacity))
+        }
+    }
+
+    /// Seven columns, one per day, each listing that day's events (the Mac take on Android's week strip).
+    private var weekGrid: some View {
+        let start = weekStart
+        let days = (0..<7).map { cal.date(byAdding: .day, value: $0, to: start)! }
+        let end = cal.date(byAdding: .day, value: 7, to: start)!
+        let all = Recurrence.expand(store.events, from: start, to: end.addingTimeInterval(-1))
+        return HStack(alignment: .top, spacing: 6) {
+            ForEach(days, id: \.self) { day in
+                let next = cal.date(byAdding: .day, value: 1, to: day)!
+                let items = all.filter { $0.start < next && ($0.end > day || $0.start >= day) }
+                    .sorted { ($0.event.allDay ? 0 : 1, $0.start) < ($1.event.allDay ? 0 : 1, $1.start) }
+                WeekColumn(day: day, selected: cal.isDate(day, inSameDayAs: selectedDay), items: items,
+                           onSelect: { withAnimation(Motion.quick) { selectedDay = day } },
+                           onNew: { newEvent(on: day) },
+                           onOpen: { editingEvent = $0.event })
+            }
+        }
+        .id(start)
+        .transition(.asymmetric(
+            insertion: .move(edge: direction > 0 ? .trailing : .leading).combined(with: .opacity),
+            removal: .opacity))
     }
 
     private func dayPanel(_ items: [Occurrence]) -> some View {
@@ -136,10 +195,15 @@ struct CalendarView: View {
         .transition(.opacity)
     }
 
-    private func shift(_ months: Int) {
-        direction = months
+    private func shift(_ steps: Int) {
+        direction = steps
         withAnimation(Motion.standard) {
-            month = cal.date(byAdding: .month, value: months, to: month)!
+            if layout == .week {
+                selectedDay = cal.date(byAdding: .day, value: 7 * steps, to: selectedDay)!
+                month = cal.date(from: cal.dateComponents([.year, .month], from: selectedDay))!
+            } else {
+                month = cal.date(byAdding: .month, value: steps, to: month)!
+            }
         }
     }
 
