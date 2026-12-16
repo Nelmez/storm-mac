@@ -120,3 +120,13 @@ event's own `timezone`.
 
 * `due` is a date stored at **local noon**, so it shows on the same day in any
   nearby time zone. Guess; revisit if you want due times.
+* `recurrence` (optional, migration `1766000000_storm_task_repeat.js`): same JSON as
+  events. A repeating task is one ordinary record. **Ticking it off** (from any client:
+  list, editor, widget, notification, watch) does two things: the done task is saved with
+  `completed: true` and `recurrence: null` (it stays as history, and un-ticking it can't
+  spawn a second copy), and a **new task** is created with the same title, notes,
+  priority, project, subject, steps (all unticked) and rule.
+  Next due day = old due day (today if none) + *n* × interval × unit, smallest *n* ≥ 1
+  that is not before today (a daily task forgotten for a week comes back today, once).
+  Counted from the old due day each time, so 31 Jan monthly → 28 Feb. No next task once
+  past `endDate`. Code: Android `core/TaskRepeat.kt`, Mac `Storm/Calendar/TaskRepeat.swift`.

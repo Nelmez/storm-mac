@@ -128,6 +128,8 @@ struct TaskItem: SyncModel {
     var subject: String?
     /// Checklist of steps inside the task.
     var subtasks: [Subtask] = []
+    /// Repeat rule, same JSON as events. Ticking a repeating task makes the next one (TaskRepeat).
+    var recurrence: RecurrenceRule?
     var deleted: Date?
 
     init(id: String = StormID.make(), title: String, due: Date? = nil, project: String? = nil, subject: String? = nil) {
@@ -135,6 +137,7 @@ struct TaskItem: SyncModel {
     }
 
     var subtasksDone: Int { subtasks.filter(\.done).count }
+    var repeats: Bool { (recurrence?.frequency ?? .none) != .none }
 
     init(json j: [String: Any]) {
         id = J.str(j, "id"); title = J.str(j, "title"); notes = J.str(j, "notes")
@@ -143,13 +146,18 @@ struct TaskItem: SyncModel {
         project = J.optStr(j, "project"); deleted = J.date(j, "deleted")
         subject = J.optStr(j, "subject")
         subtasks = Subtask.list(from: j["subtasks"])
+        recurrence = RecurrenceRule(json: j["recurrence"])
     }
 
     var fields: [String: Any] {
-        ["title": title, "notes": notes, "completed": completed, "due": PBDate.format(due),
-         "priority": priority.rawValue, "project": project ?? "", "subject": subject ?? "",
-         "subtasks": subtasks.filter { !$0.title.trimmingCharacters(in: .whitespaces).isEmpty }.map(\.json),
-         "deleted": PBDate.format(deleted)]
+        var f: [String: Any] = [
+            "title": title, "notes": notes, "completed": completed, "due": PBDate.format(due),
+            "priority": priority.rawValue, "project": project ?? "", "subject": subject ?? "",
+            "subtasks": subtasks.filter { !$0.title.trimmingCharacters(in: .whitespaces).isEmpty }.map(\.json),
+            "deleted": PBDate.format(deleted),
+        ]
+        f["recurrence"] = repeats ? recurrence!.json : NSNull()
+        return f
     }
 }
 
