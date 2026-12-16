@@ -91,7 +91,7 @@ struct TaskRow: View {
                 }
                 let s = store.subject(task.subject)
                 let p = store.project(task.project)
-                if task.due != nil || task.priority == .high || p != nil || s != nil || !task.subtasks.isEmpty {
+                if task.due != nil || task.priority == .high || p != nil || s != nil || !task.subtasks.isEmpty || task.repeats {
                     HStack(spacing: 6) {
                         if let due = task.due {
                             Chip(text: Fmt.day(due), systemImage: "calendar",
@@ -99,6 +99,9 @@ struct TaskRow: View {
                         }
                         if task.priority == .high && !task.completed {
                             Chip(text: "High", systemImage: "flag.fill", fg: t.amber, bg: t.amberContainer.opacity(0.6))
+                        }
+                        if let r = TaskRepeat.label(task.recurrence) {
+                            Chip(text: r, systemImage: "repeat").help("Repeats")
                         }
                         if !task.subtasks.isEmpty {
                             let all = task.subtasksDone == task.subtasks.count
@@ -133,8 +136,19 @@ struct TaskEditor: View {
     @State private var task: TaskItem
     @State private var hasDue = false
     @State private var due = Date()
+    @State private var rule = RecurrenceRule()
 
     init(task: TaskItem) { _task = State(initialValue: task) }
+
+    private var unitName: String {
+        let one = rule.interval == 1
+        switch rule.frequency {
+        case .daily: return one ? "day" : "days"
+        case .weekly: return one ? "week" : "weeks"
+        case .monthly: return one ? "month" : "months"
+        case .none: return ""
+        }
+    }
 
     var body: some View {
         Form {
@@ -144,6 +158,14 @@ struct TaskEditor: View {
             if hasDue { DatePicker("Due", selection: $due, displayedComponents: [.date]) }
             Picker("Priority", selection: $task.priority) {
                 ForEach(Priority.allCases) { Text($0.label).tag($0) }
+            }
+            Picker("Repeat", selection: $rule.frequency) {
+                ForEach(Frequency.allCases) { Text($0.label).tag($0) }
+            }
+            if rule.frequency != .none {
+                Stepper("Every \(rule.interval) \(unitName)", value: $rule.interval, in: 1...99)
+                Text("Ticking it off brings the next one back\(hasDue ? "" : ", starting from today").")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             ProjectPicker(selection: $task.project)
             if !store.subjects.isEmpty || task.subject != nil {
@@ -164,6 +186,7 @@ struct TaskEditor: View {
         .onAppear {
             hasDue = task.due != nil
             due = task.due ?? Date()
+            rule = task.recurrence ?? RecurrenceRule()
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -174,7 +197,8 @@ struct TaskEditor: View {
                 Button("Save") {
                     // Guess: due dates are stored at local noon so they land on the same day in any time zone.
                     task.due = hasDue ? Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: due) : nil
-                    store.save(task)
+                    task.recurrence = rule.frequency == .none ? nil : rule
+                    store.saveTask(task)
                     dismiss()
                 }
                 .disabled(task.title.trimmingCharacters(in: .whitespaces).isEmpty)

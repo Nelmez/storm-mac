@@ -188,7 +188,19 @@ final class AppStore: ObservableObject {
     func toggle(_ task: TaskItem) {
         var t = task
         t.completed.toggle()
-        save(t)
+        saveTask(t)
+    }
+
+    /// Saves a task; when this ticks off a repeating task, the done one loses its rule and the next one is
+    /// created (see TaskRepeat). Every tick (list, editor, notification) comes through here.
+    func saveTask(_ task: TaskItem) {
+        let wasDone = tasks.first(where: { $0.id == task.id })?.completed ?? false
+        guard task.completed, !wasDone, task.repeats else { save(task); return }
+        let next = TaskRepeat.nextTask(after: task)
+        var done = task
+        done.recurrence = nil
+        save(done)
+        if let next { save(next) }
     }
 
     // MARK: Timetable
