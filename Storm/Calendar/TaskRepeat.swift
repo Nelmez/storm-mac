@@ -40,6 +40,8 @@ enum TaskRepeat {
         next.priority = task.priority
         next.subtasks = task.subtasks.map { var s = $0; s.done = false; return s }
         next.recurrence = rule
+        next.dueMinute = task.dueMinute
+        next.reminders = task.reminders
         return next
     }
 

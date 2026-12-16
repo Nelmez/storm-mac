@@ -119,7 +119,14 @@ event's own `timezone`.
 ## Tasks
 
 * `due` is a date stored at **local noon**, so it shows on the same day in any
-  nearby time zone. Guess; revisit if you want due times.
+  nearby time zone. This stays true with a due time: `due` is always the day.
+* `dueTime` (optional, migration `1766100000_storm_task_time.js`): text `"HH:mm"`, local wall
+  clock, empty = no time. The task is due at that time on the `due` day. Clients clear it when the
+  due date is cleared. Older clients ignore it and still show the day.
+* `reminders` (same migration): JSON array of minutes before `dueTime` (0 = at the time).
+  Empty = remind at the time. Only used when `dueTime` is set. A task with a due time gets these
+  notifications **instead of** the morning "due today" one. A repeating task's next copy keeps
+  `dueTime` and `reminders`.
 * `recurrence` (optional, migration `1766000000_storm_task_repeat.js`): same JSON as
   events. A repeating task is one ordinary record. **Ticking it off** (from any client:
   list, editor, widget, notification, watch) does two things: the done task is saved with
