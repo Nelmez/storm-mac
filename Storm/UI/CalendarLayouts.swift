@@ -101,7 +101,8 @@ struct AgendaListView: View {
         var byDay: [Date: [Occurrence]] = [:]
         for occ in Recurrence.expand(store.events, from: from, to: to.addingTimeInterval(-1)) {
             var d = max(cal.startOfDay(for: occ.start), from)
-            let last = cal.startOfDay(for: max(occ.start, occ.end.addingTimeInterval(occ.event.allDay ? -1 : 0)))
+            // An event ending exactly at midnight does not spill onto the next day.
+            let last = cal.startOfDay(for: max(occ.start, occ.end.addingTimeInterval(-1)))
             while d <= last && d < to {
                 byDay[d, default: []].append(occ)
                 d = cal.date(byAdding: .day, value: 1, to: d)!

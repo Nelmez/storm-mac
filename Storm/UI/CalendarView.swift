@@ -94,7 +94,7 @@ struct CalendarView: View {
     private func occurrences(on day: Date) -> [Occurrence] {
         let start = cal.startOfDay(for: day)
         let end = cal.date(byAdding: .day, value: 1, to: start)!
-        return Recurrence.expand(store.events, from: start, to: end.addingTimeInterval(-1)).filter { $0.start < end && $0.end >= start }
+        return Recurrence.expand(store.events, from: start, to: end.addingTimeInterval(-1)).filter { $0.start < end && ($0.end > start || $0.start >= start) }
     }
 
     private var monthGrid: some View {
@@ -135,7 +135,7 @@ struct CalendarView: View {
         return HStack(alignment: .top, spacing: 6) {
             ForEach(days, id: \.self) { day in
                 let next = cal.date(byAdding: .day, value: 1, to: day)!
-                let items = all.filter { $0.start < next && $0.end >= day }
+                let items = all.filter { $0.start < next && ($0.end > day || $0.start >= day) }
                     .sorted { ($0.event.allDay ? 0 : 1, $0.start) < ($1.event.allDay ? 0 : 1, $1.start) }
                 WeekColumn(day: day, selected: cal.isDate(day, inSameDayAs: selectedDay), items: items,
                            onSelect: { withAnimation(Motion.quick) { selectedDay = day } },
