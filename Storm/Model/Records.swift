@@ -130,6 +130,10 @@ struct TaskItem: SyncModel {
     var subtasks: [Subtask] = []
     /// Repeat rule, same JSON as events. Ticking a repeating task makes the next one (TaskRepeat).
     var recurrence: RecurrenceRule?
+    /// Minute of the day it is due (local wall clock; 9:30 = 570). nil = just the day. `due` stays the day at noon either way.
+    var dueMinute: Int?
+    /// Minutes before the due time to remind. Empty = at the due time. Only used when `dueMinute` is set.
+    var reminders: [Int] = []
     var deleted: Date?
 
     init(id: String = StormID.make(), title: String, due: Date? = nil, project: String? = nil, subject: String? = nil) {
@@ -139,6 +143,27 @@ struct TaskItem: SyncModel {
     var subtasksDone: Int { subtasks.filter(\.done).count }
     var repeats: Bool { (recurrence?.frequency ?? .none) != .none }
 
+    /// The moment it is due: the due day at `dueMinute`, or nil when it has no day or no time.
+    var dueAt: Date? {
+        guard let due, let m = dueMinute else { return nil }
+        return Calendar.current.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: due)
+    }
+
+    /// What to sort by: the exact moment when it has a time, else the day (at noon).
+    var sortKey: Date? { dueAt ?? due }
+
+    /// "09:30" for the wire; "" when there is no time.
+    static func clockString(_ minute: Int?) -> String {
+        guard let minute else { return "" }
+        return String(format: "%02d:%02d", minute / 60, minute % 60)
+    }
+
+    static func parseClock(_ s: String) -> Int? {
+        let parts = s.trimmingCharacters(in: .whitespaces).split(separator: ":")
+        guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]), (0..<24).contains(h), (0..<60).contains(m) else { return nil }
+        return h * 60 + m
+    }
+
     init(json j: [String: Any]) {
         id = J.str(j, "id"); title = J.str(j, "title"); notes = J.str(j, "notes")
         completed = J.bool(j, "completed"); due = J.date(j, "due")
@@ -147,11 +172,14 @@ struct TaskItem: SyncModel {
         subject = J.optStr(j, "subject")
         subtasks = Subtask.list(from: j["subtasks"])
         recurrence = RecurrenceRule(json: j["recurrence"])
+        dueMinute = Self.parseClock(J.str(j, "dueTime"))
+        reminders = (j["reminders"] as? [NSNumber])?.map(\.intValue) ?? []
     }
 
     var fields: [String: Any] {
         var f: [String: Any] = [
             "title": title, "notes": notes, "completed": completed, "due": PBDate.format(due),
+            "dueTime": due == nil ? "" : Self.clockString(dueMinute), "reminders": reminders,
             "priority": priority.rawValue, "project": project ?? "", "subject": subject ?? "",
             "subtasks": subtasks.filter { !$0.title.trimmingCharacters(in: .whitespaces).isEmpty }.map(\.json),
             "deleted": PBDate.format(deleted),

@@ -18,7 +18,7 @@ struct TasksView: View {
         let startOfToday = cal.startOfDay(for: Date())
         let open = scoped.filter { !$0.completed }
         func sorted(_ a: [TaskItem]) -> [TaskItem] {
-            a.sorted { ($0.due ?? .distantFuture, $0.title) < ($1.due ?? .distantFuture, $1.title) }
+            a.sorted { ($0.sortKey ?? .distantFuture, $0.title) < ($1.sortKey ?? .distantFuture, $1.title) }
         }
         var out: [(String, [TaskItem])] = [
             ("Overdue", sorted(open.filter { ($0.due ?? .distantFuture) < startOfToday })),
@@ -94,7 +94,8 @@ struct TaskRow: View {
                 if task.due != nil || task.priority == .high || p != nil || s != nil || !task.subtasks.isEmpty || task.repeats {
                     HStack(spacing: 6) {
                         if let due = task.due {
-                            Chip(text: Fmt.day(due), systemImage: "calendar",
+                            Chip(text: Fmt.day(due) + (task.dueAt.map { " · " + Fmt.time($0) } ?? ""),
+                                 systemImage: task.dueMinute == nil ? "calendar" : "clock",
                                  fg: overdue ? t.danger : nil, bg: overdue ? t.danger.opacity(0.12) : nil)
                         }
                         if task.priority == .high && !task.completed {
@@ -137,6 +138,12 @@ struct TaskEditor: View {
     @State private var hasDue = false
     @State private var due = Date()
     @State private var rule = RecurrenceRule()
+    @State private var hasTime = false
+    @State private var time = Date()
+    @State private var reminder = 0
+    @State private var initialReminder = 0
+
+    private static let reminderChoices = [0, 5, 10, 15, 30, 60, 120, 1440]
 
     init(task: TaskItem) { _task = State(initialValue: task) }
 
@@ -156,6 +163,17 @@ struct TaskEditor: View {
             TextField("Notes", text: $task.notes, axis: .vertical).lineLimit(3...8)
             Toggle("Due date", isOn: $hasDue)
             if hasDue { DatePicker("Due", selection: $due, displayedComponents: [.date]) }
+            if hasDue {
+                Toggle("Due time", isOn: $hasTime)
+                if hasTime {
+                    DatePicker("At", selection: $time, displayedComponents: [.hourAndMinute])
+                    Picker("Reminder", selection: $reminder) {
+                        ForEach(Self.reminderChoices, id: \.self) { m in
+                            Text(m == 0 ? "At time" : "\(ReminderScheduler.describe(m)) before").tag(m)
+                        }
+                    }
+                }
+            }
             Picker("Priority", selection: $task.priority) {
                 ForEach(Priority.allCases) { Text($0.label).tag($0) }
             }
@@ -187,6 +205,11 @@ struct TaskEditor: View {
             hasDue = task.due != nil
             due = task.due ?? Date()
             rule = task.recurrence ?? RecurrenceRule()
+            hasTime = task.dueMinute != nil
+            let m = task.dueMinute ?? 9 * 60
+            time = Calendar.current.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: Date()) ?? Date()
+            reminder = task.reminders.first ?? 0
+            initialReminder = reminder
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -198,6 +221,14 @@ struct TaskEditor: View {
                     // Guess: due dates are stored at local noon so they land on the same day in any time zone.
                     task.due = hasDue ? Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: due) : nil
                     task.recurrence = rule.frequency == .none ? nil : rule
+                    if hasDue && hasTime {
+                        let c = Calendar.current.dateComponents([.hour, .minute], from: time)
+                        task.dueMinute = (c.hour ?? 9) * 60 + (c.minute ?? 0)
+                    } else {
+                        task.dueMinute = nil
+                    }
+                    // The picker shows one reminder; leave a list made on the phone alone unless it was changed here.
+                    if reminder != initialReminder { task.reminders = reminder == 0 ? [] : [reminder] }
                     store.saveTask(task)
                     dismiss()
                 }

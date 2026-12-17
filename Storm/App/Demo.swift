@@ -65,6 +65,7 @@ enum Demo {
         essay.subtasks = [Subtask(title: "Outline", done: true), Subtask(title: "Intro"), Subtask(title: "Body"), Subtask(title: "Conclusion")]
         var groceries = TaskItem(title: "Buy groceries", due: day(0), project: home.id)
         groceries.notes = "Milk, eggs, bread"
+        groceries.dueMinute = 17 * 60 + 30
         var laundry = TaskItem(title: "Laundry", due: day(0), project: home.id)
         laundry.completed = true
         var stretch = TaskItem(title: "Stretching routine", due: day(0), project: gym.id)

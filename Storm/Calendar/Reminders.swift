@@ -34,6 +34,7 @@ struct PlannedReminder {
 /// even when the server is unreachable.
 /// - Timed events: the event's own reminders, else the default minutes before.
 /// - All-day events, and open tasks due that day: at the daily time.
+/// - Tasks with a due time: their own reminders (minutes before; none = at the time), instead of the daily one.
 enum ReminderPlanner {
     static func plan(tasks: [TaskItem], events: [CalendarEvent], now: Date, horizon: Date,
                      enabled: Bool, eventMinutes: Int?, dailyMinute: Int?, calendar: Calendar = .current) -> [PlannedReminder] {
@@ -65,8 +66,21 @@ enum ReminderPlanner {
             }
         }
 
+        // Tasks with a due time: their own reminders (none = at the time) instead of the morning one.
+        for t in tasks where !t.completed {
+            guard let dueAt = t.dueAt else { continue }
+            let clock = time.string(from: dueAt)
+            let own = Set(t.reminders.filter { $0 >= 0 })
+            let leads: [Int] = own.isEmpty ? [0] : own.sorted()
+            for m in leads {
+                let text = m == 0 ? "Due now · \(clock)" : "Due in \(describe(m)) · \(clock)"
+                add(PlannedReminder(key: "t:\(t.id):\(Int(dueAt.timeIntervalSince1970)):\(m)", at: dueAt.addingTimeInterval(TimeInterval(-m * 60)),
+                                    kind: .task, targetID: t.id, title: t.title.isEmpty ? "Task" : t.title,
+                                    body: t.priority == .high ? "\(text) · high priority" : text))
+            }
+        }
         if let minute = dailyMinute {
-            for t in tasks where !t.completed {
+            for t in tasks where !t.completed && t.dueMinute == nil {
                 guard let due = t.due, let at = atDaily(due, minute) else { continue }
                 add(PlannedReminder(key: "t:\(t.id):\(Recurrence.dayKey(due, calendar))", at: at, kind: .task, targetID: t.id,
                                     title: t.title.isEmpty ? "Task" : t.title,

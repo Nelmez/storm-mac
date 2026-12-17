@@ -29,9 +29,9 @@ struct TodayView: View {
         let allDay = occ.filter { $0.event.allDay }
         let upcoming = timed.filter { $0.end > now }
         let overdue = store.tasks.filter { !$0.completed && ($0.due ?? .distantFuture) < start }
-            .sorted { ($0.due ?? .distantPast) < ($1.due ?? .distantPast) }
+            .sorted { ($0.sortKey ?? .distantPast) < ($1.sortKey ?? .distantPast) }
         let todays = store.tasks.filter { $0.due.map(cal.isDateInToday) ?? false }
-            .sorted { ($0.completed ? 1 : 0, Self.rank($0.priority), $0.title) < ($1.completed ? 1 : 0, Self.rank($1.priority), $1.title) }
+            .sorted { ($0.completed ? 1 : 0, $0.dueMinute ?? 24 * 60, Self.rank($0.priority), $0.title) < ($1.completed ? 1 : 0, $1.dueMinute ?? 24 * 60, Self.rank($1.priority), $1.title) }
         let done = todays.filter(\.completed).count
         let lessons = Timetable.lessons(store.lessons, on: start)
 

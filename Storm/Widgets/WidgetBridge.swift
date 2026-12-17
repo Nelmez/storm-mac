@@ -68,7 +68,7 @@ final class WidgetBridge {
             }
         let tomorrow = cal.date(byAdding: .day, value: 1, to: today)!
         let tasks = store.tasks.filter { !$0.completed && ($0.due.map { $0 < tomorrow } ?? false) }
-            .sorted { ($0.due ?? .distantPast) < ($1.due ?? .distantPast) }
+            .sorted { ($0.sortKey ?? .distantPast) < ($1.sortKey ?? .distantPast) }
             .prefix(20)
             .map { t in
                 WidgetSnapshot.Item(id: t.id, isTask: true, title: t.title, colorHex: color(t.project), overdue: (t.due ?? now) < today)
