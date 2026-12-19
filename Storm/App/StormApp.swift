@@ -54,10 +54,5 @@ struct StormApp: App {
         Settings {
             SettingsView().environmentObject(store).environmentObject(updater).environmentObject(weather).stormThemed()
         }
-
-        MenuBarExtra("Storm", systemImage: "cloud.bolt") {
-            QuickAddView().environmentObject(store).environmentObject(weather).stormThemed()
-        }
-        .menuBarExtraStyle(.window)
     }
 }

@@ -15,7 +15,7 @@ without access to Xcode, so expect a few compile fixes on the first build.
 | Tasks | Add (Return), complete, edit, due date, priority, project, Overdue/Today/Upcoming groups | Subtasks, due times |
 | Calendar | Month grid, day list, create/edit/delete, daily/weekly/monthly repeat, reminders | Week view, editing one occurrence, RRULE |
 | Drive | Folders, upload (button or drag and drop), open, save a copy, rename, move, delete, offline cache | Synced Finder folder, resumable uploads |
-| Mac extras | Menu bar quick add, ⌘R to sync | Global hotkey, widgets |
+| Mac extras | ⌘R to sync | Global hotkey, widgets |
 
 ## Requirements
 
@@ -70,7 +70,7 @@ a newer version in the background and shows "Restart to update" in the sidebar
 ## Layout
 
 ```
-Storm/App        App entry, windows, menu bar extra
+Storm/App        App entry, windows
 Storm/Model      Records (Project, Folder, TaskItem, CalendarEvent, FileItem)
 Storm/Store      SQLite wrapper, local database + outbox, AppStore (UI state)
 Storm/Sync       PocketBase REST client, sync engine, login token store

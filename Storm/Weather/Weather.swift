@@ -178,7 +178,7 @@ enum OpenMeteo {
     }
 }
 
-/// Weather for Today, the calendar and the menu bar. One place, refreshed at most every 30 minutes,
+/// Weather for Today and the calendar. One place, refreshed at most every 30 minutes,
 /// last answer kept on disk so weather still shows offline. Nothing here is synced.
 @MainActor
 final class WeatherStore: ObservableObject {
@@ -336,7 +336,7 @@ struct WeatherSettingsSection: View {
 
     var body: some View {
         Section("Weather") {
-            Toggle("Show weather on Today, beside events and in the menu bar", isOn: $weather.enabled)
+            Toggle("Show weather on Today, beside events", isOn: $weather.enabled)
             LabeledContent("Place", value: weather.place.label)
             HStack {
                 TextField("Change place", text: $query, prompt: Text("Town or city, e.g. Kraków"))
