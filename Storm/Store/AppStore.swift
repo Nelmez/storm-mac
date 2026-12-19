@@ -20,7 +20,7 @@ final class AppStore: ObservableObject {
     @Published var lastSync: Date?
     @Published var lastError: String?
     @Published var downloading: Set<String> = []
-    /// The ⌘K search palette (opened from the menu, toolbar or menu bar).
+    /// The ⌘K search palette (opened from the menu or toolbar).
     @Published var searchOpen = false
     /// A new task being written (opened by the desktop widget's "New task").
     @Published var newTask: TaskItem?

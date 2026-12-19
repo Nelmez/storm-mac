@@ -156,7 +156,7 @@ struct StormThemed: ViewModifier {
             .onChange(of: mode) { _, m in Self.applyAppearance(m) }
     }
 
-    /// App-wide, so Settings and the menu bar follow too. NSApp.appearance is the reliable way on
+    /// App-wide, so Settings follows too. NSApp.appearance is the reliable way on
     /// macOS (SwiftUI's preferredColorScheme doesn't switch back to "follow" cleanly).
     static func applyAppearance(_ raw: String) {
         switch AppearanceMode(rawValue: raw) ?? .system {
